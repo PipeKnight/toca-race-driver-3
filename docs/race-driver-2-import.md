@@ -32,6 +32,8 @@ The importer puts the donor `col.col` and the converted `AILD` v9 route into `TR
 
 For another RD2 circuit, use the [standalone builder](#discover-and-build-a-standalone-rd2-layout). It identifies the scene, collision, and `.aid` route, then checks their formats and whether the converted data fits the target slots. [Track authoring and validation](modding.md#tracks)
 
+The [extended track selection research notes](rd2-extended-track-selection.md) compare RD2 PC's AI profile lookup with the PS2 importer and record the checkpoint and profile counts in the combined pack.
+
 ### Select weather on an added circuit
 
 | Layout | Weather in the verified pack |
