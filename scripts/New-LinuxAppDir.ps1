@@ -29,6 +29,10 @@ foreach ($patch in ($profile.Patches + $profile.ReferencePatches + $profile.Setu
 }
 Copy-Item -LiteralPath (Join-Path $root 'patches/LICENSE') -Destination $patchDir
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Inspect-GameDisc.py') -Destination $support
+foreach ($file in 'LinuxPortableTools.sh', 'LinuxCompiler.sh', 'linux-sdk.explicit') {
+    $contents = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $file)).Replace("`r`n", "`n")
+    [IO.File]::WriteAllText((Join-Path $support $file), $contents)
+}
 Copy-Item -LiteralPath (Join-Path $root 'recomplauncher.json') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $root 'store-art/icon.png') -Destination (Join-Path $stage 'toca-recomp.png')
 

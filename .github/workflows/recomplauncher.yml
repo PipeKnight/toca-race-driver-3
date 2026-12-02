@@ -60,8 +60,10 @@ jobs:
         shell: pwsh
         run: |
           & ./scripts/New-LinuxAppDir.ps1 -Destination build/ci/AppDir -ArchiveCache build/ci -Version '0.0.0-ci'
-          bash -n build/ci/AppDir/AppRun
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($script in 'AppRun', 'support/LinuxPortableTools.sh', 'support/LinuxCompiler.sh') {
+            bash -n "build/ci/AppDir/$script"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           bash scripts/Package-LinuxPreview.sh build/ci/AppDir build/ci/linux
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Push-Location build/ci/linux

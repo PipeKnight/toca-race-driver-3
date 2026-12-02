@@ -1,4 +1,7 @@
 # Preserve patch context across Windows and Unix checkouts.
 patches/*.patch text eol=lf whitespace=-blank-at-eol
 scripts/AppRun text eol=lf
+scripts/linux-sdk.explicit text eol=lf
+scripts/LinuxCompiler.sh text eol=lf
+scripts/LinuxPortableTools.sh text eol=lf
 scripts/Package-LinuxPreview.sh text eol=lf

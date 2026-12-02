@@ -37,7 +37,9 @@ bash scripts/Package-LinuxPreview.sh build/catalog/AppDir build/catalog/linux \
     /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
 ```
 
-Native setup needs Bash, coreutils, Git, Python 3, CMake, Ninja, unzip, curl, a current Clang with a C++ library that provides `<format>`, SDL2 development files and a Vulkan-capable desktop for hardware rendering. It downloads the pinned graphics dependency on a clean setup. The packager bundles sources, so the player builds on the target Linux host. Verify on a clean Linux desktop and Steam Deck before listing either as tested. Flatpak and Proton need their own setup and race checks.
+Run `AppRun --prepare --disc PATH` once or use Easy Setup. On glibc-based x86-64 Linux, setup reuses compatible host tools when available. It can also download a pinned Clang, CMake, Ninja, Python and SDL development SDK with curl. That route downloads about 300 MiB of tools on a clean setup, plus the graphics dependency. It keeps the SDK and the build in the chosen setup directory and needs no system installation. Set `TOCA_LINUX_TOOLS=portable` when preparing to select the SDK explicitly. The toolchain versions and package checksums are recorded in [linux-sdk.explicit](../scripts/linux-sdk.explicit).
+
+Use a Vulkan-capable desktop for hardware rendering. Verify a clean Linux desktop and Steam Deck before listing them as tested. Flatpak and Proton need their own setup and race checks.
 
 ## RecompLauncher checks
 
@@ -57,12 +59,14 @@ The Windows candidate built 224 game units from `SLUS-21182` v1.02 and booted bo
 
 The profile passed the RecompLauncher JSON schema. The Linux tarball and AppImage both included byte-for-byte copies of the profile at their roots. In Ubuntu 24.04 under WSLg, the unpacked candidate prepared successfully with `APPIMAGE` unset. Both the ISO and the DVD CHD ran for 180 guest frames with Vulkan software rendering. Switching disc format reused the prepared build. The launcher wrote `keys.ini` under the selected data folder and kept the install tree unchanged. The standalone Windows launcher also booted for 180 guest frames from a full extraction of the reference ISO.
 
+A separate clean data directory forced the pinned Linux SDK from the release. The unpacked launcher installed the SDK from a seeded package cache and built and ran the reference ISO for 180 frames with software Vulkan. The compiler and player data paths both contained spaces, and the launcher used the SDK compiler throughout. The same setup also booted the reference CHD. A package with an intentionally incorrect SHA-256 was rejected by the SDK installer.
+
 The submission artwork is under `local/recomplauncher-store-art/` on the test PC. It contains the 1024×1024 project icon and three unedited 1920×1080 gameplay captures from the Windows candidate. Each PNG is under 8 MB. The captures show the Silverstone grid from a trackside camera and two sections of the UK Rally stage.
 
 ## Wider release coverage
 
 - The Windows preview prepares itself with pinned build tools. Standalone players need network access for first setup unless they preseed the dependency cache.
-- The native Linux preview requires host build dependencies. Bundling a portable Linux toolchain is a larger packaging change needed for setup on an unmodified Steam Deck. SteamOS, Bazzite, Flatpak and Proton need hardware and controller checks before listing them as tested.
+- SteamOS, Bazzite, Flatpak and Proton need deployment and controller checks before listing them as tested.
 - Verify more retail regions with their original discs. The profile uses serial checks and omits the optional `dumps` badge, which would read the entire disc at setup.
 - Recomp Achievements are outside this preview. Defining and verifying completion events would be a separate feature.
 

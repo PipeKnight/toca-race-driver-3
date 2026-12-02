@@ -77,12 +77,17 @@ report_build_error() {
     die 3 'Native setup failed. See logs/prepare.log in the data directory.'
 }
 
+source "$support/LinuxPortableTools.sh"
+progress 0.05 'Preparing the local tools'
+select_linux_tools
+
 install_backend() {
     local flavor=$1 key stage patch
     local -a patches=("${base_patches[@]}")
     if [[ $flavor == reference ]]; then patches+=("${reference_patches[@]}"); fi
     key=$({
         printf '%s\n' "$backend_sha" "$chd_sha"
+        if [[ -n $sdk_key ]]; then printf '%s\n' "$sdk_key"; fi
         for patch in "${patches[@]}"; do sha256sum < "$support/patches/$patch"; done
     } | sha256sum | cut -c1-16)
     backend="$setup/backend-$key"
@@ -115,7 +120,6 @@ build_runner() {
     bash scripts/port.sh "$@" "$disc" --native-only --no-explore
 }
 
-progress 0.05 'Preparing the local tools'
 install_backend generic
 if [[ ${disc,,} == *.chd ]]; then
     export PS2_DVD_READER="$backend/build/dvd-reader/ps2dvdread"
