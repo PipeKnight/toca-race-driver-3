@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Destination,
-    [string]$ArchiveCache
+    [string]$ArchiveCache,
+    [switch]$CatalogAsset
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,16 +38,18 @@ foreach ($source in $sources.Backend, $sources.Chd) {
     $resources["support/sources/$($source.File)"] = $archive
 }
 
-foreach ($name in 'Launch-Windows.ps1', 'Play-RecompiledToca.ps1', 'WindowsPreviewSources.psd1') {
+foreach ($name in 'Launch-Windows.ps1', 'Play-RecompiledToca.ps1', 'WindowsPreviewSources.psd1', 'Inspect-GameDisc.py') {
     $resources["support/$name"] = Join-Path $PSScriptRoot $name
 }
-foreach ($name in @($sources.Patches) + 'LICENSE') {
+$resources['support/recomplauncher.json'] = Join-Path $root 'recomplauncher.json'
+foreach ($name in ($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches + 'LICENSE')) {
     $resources["support/patches/$name"] = Join-Path $root "patches\$name"
 }
 $resources['support/README.md'] = Join-Path $root 'docs\windows-preview-release-notes.md'
 
 [void][IO.Directory]::CreateDirectory($destinationPath)
-$exe = Join-Path $destinationPath 'TocaRecomp.exe'
+$exeName = if ($CatalogAsset) { 'TocaRecomp-Windows-x64.exe' } else { 'TocaRecomp.exe' }
+$exe = Join-Path $destinationPath $exeName
 $stage = Join-Path $destinationPath ('.TocaRecomp-' + [Guid]::NewGuid().ToString('N'))
 $response = "$stage.rsp"
 $stagedExe = "$stage.exe"
@@ -75,5 +78,10 @@ try {
 } finally {
     [IO.File]::Delete($response)
     [IO.File]::Delete($stagedExe)
+}
+Copy-Item -LiteralPath (Join-Path $root 'recomplauncher.json') -Destination $destinationPath -Force
+if ($CatalogAsset) {
+    $hash = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$exe.sha256", "$hash  $exeName`n")
 }
 Write-Host "Windows preview executable built at $exe"

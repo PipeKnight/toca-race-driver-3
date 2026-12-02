@@ -1,0 +1,18 @@
+diff --git a/scripts/port.sh b/scripts/port.sh
+--- a/scripts/port.sh
++++ b/scripts/port.sh
+@@ -88,6 +88,5 @@
+ dvd_flags=()
+ if [ -d "$source_path" ]; then
+   dvd_mode=folder
+-  [ -n "$dvd_sha256" ] || { echo "Extracted-folder setup requires its reference --dvd-sha256" >&2; exit 2; }
+ elif [[ "${source_path,,}" == *.chd ]]; then
+   dvd_mode=chd
+@@ -124,6 +124,7 @@
+   else
+     PS2_DVD_READER="$reader_build/ps2dvdread"
+   fi
+   export PS2_DVD_READER
++  [ "${PS2_PORT_DVD_READER_ONLY:-0}" != 1 ] || exit 0
+   if [ -n "$dvd_sha256" ]; then
+     actual=$("${py[@]}" -I "$here/disc.py" sha256 "$source_path") || exit 2

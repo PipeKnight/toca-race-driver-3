@@ -7,6 +7,7 @@ param(
     [string]$DtmModDirectory,
     [switch]$Direct,
     [switch]$SetupOnly,
+    [switch]$InspectDisc,
     [switch]$Fullscreen,
     [switch]$NoSave,
     [uint32]$FrameLimit
@@ -15,13 +16,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $sources = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'WindowsPreviewSources.psd1')
 $play = Join-Path $PSScriptRoot 'Play-RecompiledToca.ps1'
-$game = 'toca-slus-21182'
 $setup = [IO.Path]::GetFullPath($SetupDirectory)
 if ($setup.Length -gt [IO.Path]::GetPathRoot($setup).Length) { $setup = $setup.TrimEnd('\') }
 $toolchain = Join-Path $setup 'tools'
 $compiler = Join-Path $toolchain 'llvm-mingw\bin\clang++.exe'
 $archives = Join-Path $PSScriptRoot 'sources'
-$patches = @($sources.Patches | ForEach-Object { Join-Path $PSScriptRoot "patches\$_" })
+$patches = @($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches |
+    ForEach-Object { Join-Path $PSScriptRoot "patches\$_" })
 
 function Get-SetupKey {
     $parts = @($sources.SetupRevision, $sources.Backend.SHA256, $sources.Chd.SHA256)
@@ -127,7 +128,7 @@ function(compiler_id_detection outvar lang)
     [IO.File]::Replace($staged, $module, [NullString]::Value)
 }
 
-function Invoke-TocaBuild([string]$Backend, [string]$DiscPath, [string]$DvdHash) {
+function Invoke-TocaBuild([string]$Backend, [string]$DiscPath, [string]$Game, [switch]$ReaderOnly) {
     Repair-CMakeCompilerDetection
     $savedEnvironment = [Environment]::GetEnvironmentVariables('Process')
     Push-Location -LiteralPath $Backend
@@ -144,8 +145,8 @@ function Invoke-TocaBuild([string]$Backend, [string]$DiscPath, [string]$DvdHash)
         $env:PS2_PORT_DIRECT_ISO = '1'
         $env:PS2_LIBCHDR_DIR = (Join-Path $Backend $sources.Chd.Directory).Replace('\', '/')
 
-        $buildArgs = @('scripts/port.sh', $game, $DiscPath.Replace('\', '/'), '--native-only', '--no-explore')
-        if ($DvdHash) { $buildArgs += @('--dvd-sha256', $DvdHash) }
+        $env:PS2_PORT_DVD_READER_ONLY = if ($ReaderOnly) { '1' } else { '0' }
+        $buildArgs = @('scripts/port.sh', $Game, $DiscPath.Replace('\', '/'), '--native-only', '--no-explore')
         & (Join-Path $toolchain 'mingit\usr\bin\bash.exe') @buildArgs | Out-Host
         return $LASTEXITCODE
     } finally {
@@ -164,71 +165,94 @@ if (!(Test-Path -LiteralPath $Disc)) {
     exit 2
 }
 $discPath = (Resolve-Path -LiteralPath $Disc).ProviderPath
-$dvdHash = $null
-if (Test-Path -LiteralPath $discPath -PathType Container) {
-    $dvdHash = '437B2DD9D69F92487C996F783316170EA1D1E3700407D982F40F63C2DC8BD3ED'
-} elseif ([IO.Path]::GetExtension($discPath) -ieq '.chd') {
-    $dvdHash = '08C1F20904BB99067588F0AFF8637F0E97CBD46D2570F4A0247245E32E5DDF29'
-} elseif ([IO.Path]::GetExtension($discPath) -ine '.iso') {
+$folder = Test-Path -LiteralPath $discPath -PathType Container
+$extension = [IO.Path]::GetExtension($discPath)
+if (!$folder -and $extension -notin '.iso', '.chd') {
     [Console]::Error.WriteLine('Use an ISO, DVD CHD, or folder containing the extracted disc files.')
     exit 2
 }
 
 $lock = $null
-$isoHandle = $null
+$discHandle = $null
 try {
     $backend = Join-Path $setup ('backend-' + (Get-SetupKey))
+    if (!$folder) { $discHandle = [IO.File]::Open($discPath, 'Open', 'Read', 'Read') }
+    if ($SetupOnly) { Write-Output 'progress 0.05 Preparing the local tools' }
+    [void][IO.Directory]::CreateDirectory($setup)
+    $lock = [IO.File]::Open((Join-Path $setup '.toca-setup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    if (!(Test-Path -LiteralPath $backend -PathType Container)) {
+        if ($Direct) { throw 'This build is not prepared. Run once without --direct to set up the game.' }
+        Install-Backend $backend
+    }
+    if ($folder -or $extension -eq '.chd') {
+        $readerBuild = if ($folder) { 'dvd-reader-folder' } else { 'dvd-reader' }
+        $env:PS2_DVD_READER = Join-Path $backend "build\$readerBuild\ps2dvdread.exe"
+        if (!(Test-Path -LiteralPath $env:PS2_DVD_READER -PathType Leaf)) {
+            if ($Direct) { throw 'Run --prepare with this disc format before using --direct.' }
+            if ((Invoke-TocaBuild $backend $discPath 'disc-inspection' -ReaderOnly) -ne 0) {
+                throw 'Could not build the local DVD reader.'
+            }
+        }
+    }
+    $python = Join-Path $toolchain 'python\python.exe'
+    $manifest = Join-Path $PSScriptRoot 'recomplauncher.json'
+    $identityJson = & $python -B -I (Join-Path $PSScriptRoot 'Inspect-GameDisc.py') $backend $manifest RDH $discPath
+    if ($LASTEXITCODE -ne 0) { exit 2 }
+    $identity = $identityJson | ConvertFrom-Json
+    $reference = $identity.serial -eq $sources.ReferenceSerial -and $identity.elf -eq $sources.ReferenceElf
+    $referenceLayout = $reference -and $identity.layout -eq $sources.ReferenceLayout
+    if ($folder -and !$referenceLayout) {
+        [Console]::Error.WriteLine('Extracted folders require the SLUS-21182 reference layout. Use an ISO or DVD CHD for other layouts.')
+        exit 2
+    }
+    if (($RoadAmericaDirectory -or $DtmModDirectory) -and !$referenceLayout) {
+        [Console]::Error.WriteLine('These overlays require the SLUS-21182 reference executable and archive layout.')
+        exit 2
+    }
+    if ($InspectDisc) { Write-Output $identityJson; exit 0 }
+
+    if (!$referenceLayout) {
+        # Keep absolute-address mod hooks out of builds for other executables and archive layouts.
+        $patches = @($sources.Patches + $sources.SetupPatches |
+            ForEach-Object { Join-Path $PSScriptRoot "patches\$_" })
+        $backend = Join-Path $setup ('backend-' + (Get-SetupKey))
+        if (!(Test-Path -LiteralPath $backend -PathType Container) -and !$Direct) { Install-Backend $backend }
+    }
+    $game = 'toca-' + $identity.serial.ToLowerInvariant() + '-' + $identity.elf
     $runnerDirectory = Join-Path $backend "build\native-$game"
-    $marker = Join-Path $backend '.toca-ready'
+    $marker = Join-Path $runnerDirectory '.toca-ready'
     $ready = (Test-Path -LiteralPath $marker -PathType Leaf) -and
              (Test-Path -LiteralPath (Join-Path $runnerDirectory 'ps2run.exe') -PathType Leaf) -and
              (Test-Path -LiteralPath (Join-Path $runnerDirectory 'SDL2.dll') -PathType Leaf) -and
              (Test-Path -LiteralPath $compiler -PathType Leaf)
     if (!$ready) {
         if ($Direct) { throw 'This build is not prepared. Run once without --direct to set up the game.' }
-        if (!$dvdHash) {
-            try {
-                $isoHandle = [IO.File]::Open($discPath, 'Open', 'Read', 'Read')
-            } catch {
-                [Console]::Error.WriteLine("Could not open the ISO for read-only setup. $($_.Exception.Message)")
-                exit 2
-            }
-            & $play -Disc $discPath -ValidateOnly
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        }
-
-        [void][IO.Directory]::CreateDirectory($setup)
-        $lock = [IO.File]::Open((Join-Path $setup '.toca-setup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-        if (!(Test-Path -LiteralPath $backend -PathType Container)) {
-            Install-Backend $backend
-        } elseif (!(Test-Path -LiteralPath $compiler -PathType Leaf) -or
-                  !(Test-Path -LiteralPath (Join-Path $toolchain 'env.ps1') -PathType Leaf)) {
-            & (Join-Path $backend 'scripts\portable.ps1') -Dir $toolchain
-        }
-        $buildExit = Invoke-TocaBuild $backend $discPath $dvdHash
+        if ($SetupOnly) { Write-Output "progress 0.25 Recompiling $($identity.serial) $($identity.version)" }
+        $buildExit = Invoke-TocaBuild $backend $discPath $game
         if ($buildExit -eq 2) { exit 2 }
         if ($buildExit -ne 0) { throw "The recompilation build exited with code $buildExit." }
-        $elf = Join-Path $backend "games\$game\disc\SLUS_211.82"
-        if ((Get-FileHash -LiteralPath $elf).Hash -ne '350EC46060655197F383DC15AB893231F575D99BFE03F40257AB476525B3B34E') {
-            throw 'The extracted executable does not match SLUS-21182 v1.02.'
-        }
         if (!(Test-Path -LiteralPath (Join-Path $runnerDirectory 'ps2run.exe') -PathType Leaf) -or
             !(Test-Path -LiteralPath (Join-Path $runnerDirectory 'SDL2.dll') -PathType Leaf)) {
             throw 'The build did not produce the Windows runner and its SDL dependency.'
         }
         [IO.File]::WriteAllText($marker, $game)
         Write-Host 'Setup completed.'
-        if ($SetupOnly) { exit 0 }
     }
+    if ($SetupOnly) { Write-Output 'progress 1 Ready to play'; exit 0 }
+    $lock.Dispose()
+    $lock = $null
+    $runtimeCache = Join-Path $DataDirectory "cache\runtime\$(Get-SetupKey)\$game"
+    if (!$env:PS2_EE_LIVE) { $env:PS2_EE_LIVE = Join-Path $runtimeCache 'ee' }
+    if (!$env:PS2_VU_LIVE) { $env:PS2_VU_LIVE = Join-Path $runtimeCache 'vu' }
+    if ($env:RECOMPLAUNCHER -eq '1' -and !$env:PS2_RECORD) { $env:PS2_RECORD = '0' }
+    & $play -Disc $discPath -PreparedDirectory $runnerDirectory -DataDirectory $DataDirectory -CompilerPath $compiler `
+        -RoadAmericaDirectory $RoadAmericaDirectory -DtmModDirectory $DtmModDirectory -Fullscreen:$Fullscreen -NoSave:$NoSave `
+        -FrameLimit $FrameLimit -DiscIdentity $identity -ReferenceLayout:$referenceLayout
+    exit $LASTEXITCODE
 } catch {
     [Console]::Error.WriteLine("Windows setup failed. $($_.Exception.Message)")
     exit 3
 } finally {
     if ($lock) { $lock.Dispose() }
-    if ($isoHandle) { $isoHandle.Dispose() }
+    if ($discHandle) { $discHandle.Dispose() }
 }
-
-& $play -Disc $discPath -PreparedDirectory $runnerDirectory -DataDirectory $DataDirectory -CompilerPath $compiler `
-    -RoadAmericaDirectory $RoadAmericaDirectory -DtmModDirectory $DtmModDirectory -Fullscreen:$Fullscreen -NoSave:$NoSave `
-    -FrameLimit $FrameLimit -ValidateOnly:$SetupOnly
-exit $LASTEXITCODE

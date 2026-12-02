@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+install=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+support="$install/support"
+# This file is generated with the pinned sources and patches by the release packager.
+source "$support/game.env"
+
+die() { local code=$1; shift; printf '%s\n' "$*" >&2; exit "$code"; }
+data=
+setup=
+disc=
+display=
+prepare=0
+direct=0
+inspect=0
+save=1
+extra=()
+while (($#)); do
+    case "$1" in
+        --disc|--data-dir|--setup-dir|--frame-limit|--replay)
+            (($# >= 2)) || die 2 "$1 requires a value."
+            case "$1" in
+                --disc) disc=$2 ;;
+                --data-dir) data=$2 ;;
+                --setup-dir) setup=$2 ;;
+                --frame-limit)
+                    [[ $2 =~ ^[0-9]{1,10}$ ]] && ((10#$2 <= 4294967295)) || die 2 'Invalid frame limit.'
+                    if ((10#$2 != 0)); then extra+=(--frames "$2"); fi ;;
+                --replay) extra+=(--replay "$(realpath -e -- "$2")") ;;
+            esac
+            shift ;;
+        --prepare|--setup-only) prepare=1 ;;
+        --direct) direct=1 ;;
+        --inspect-disc) inspect=1 ;;
+        --no-save) save=0 ;;
+        --fullscreen|--windowed)
+            [[ -z $display || $display == "$1" ]] || die 2 'Choose either --windowed or --fullscreen.'
+            display=$1 ;;
+        --version) printf '%s\n' "$game_title $release_version"; exit 0 ;;
+        --help)
+            printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
+                '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
+                '              [--frame-limit COUNT] [--inspect-disc]'
+            exit 0 ;;
+        *) die 2 "Unknown option: $1" ;;
+    esac
+    shift
+done
+((!prepare || !direct)) || die 2 'Choose either --prepare or --direct.'
+if [[ -z $data && ${RECOMPLAUNCHER:-} == 1 ]]; then data=${RECOMPLAUNCHER_DATA:-}; fi
+image=${APPIMAGE:-}
+data=${data:-${image%/*}}
+data=${data:-$install}
+setup=${setup:-"$data/setup"}
+if [[ -z $disc && -f $data/disc-path.txt ]]; then IFS= read -r disc < "$data/disc-path.txt"; fi
+[[ -f $disc && ${disc,,} == *.iso || -f $disc && ${disc,,} == *.chd ]] ||
+    die 2 'Pass the path to your PS2 ISO or DVD CHD with --disc.'
+disc=$(realpath -e -- "$disc")
+mkdir -p -- "$data" "$setup"
+data=$(realpath -e -- "$data")
+setup=$(realpath -e -- "$setup")
+export TMPDIR="$setup/temp"
+mkdir -p -- "$TMPDIR" "$data/logs"
+
+exec 7>"$setup/setup.lock"
+flock -n 7 || die 3 'Another instance is preparing the local build.'
+export CXX=${CXX:-$(command -v clang++-18 || command -v clang++ || true)}
+export PS2_PORT_DIRECT_ISO=1 PS2_JOBS=${PS2_JOBS:-6}
+export GIT_CONFIG_NOSYSTEM=1
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
+log="$data/logs/prepare.log"
+progress() { if ((prepare)); then printf 'progress %s %s\n' "$1" "$2"; fi; }
+report_build_error() {
+    tail -n 8 -- "$log" >&2
+    die 3 'Native setup failed. See logs/prepare.log in the data directory.'
+}
+
+install_backend() {
+    local flavor=$1 key stage patch
+    local -a patches=("${base_patches[@]}")
+    if [[ $flavor == reference ]]; then patches+=("${reference_patches[@]}"); fi
+    key=$({
+        printf '%s\n' "$backend_sha" "$chd_sha"
+        for patch in "${patches[@]}"; do sha256sum < "$support/patches/$patch"; done
+    } | sha256sum | cut -c1-16)
+    backend="$setup/backend-$key"
+    [[ ! -d $backend ]] || return 0
+    ((!direct)) || die 3 'Run --prepare for this disc first.'
+    stage=$(mktemp -d -- "$setup/stage.XXXXXXXX")
+    # Keep incomplete source trees disposable and keep ready build directories immutable here.
+    (
+        trap 'if [[ $stage == "$setup"/stage.* && -d $stage && ! -L $stage ]]; then rm -rf -- "$stage"; fi' EXIT
+        printf '%s  %s\n' "$backend_sha" "$support/sources/backend.zip" "$chd_sha" "$support/sources/libchdr.tar.gz" |
+            sha256sum --check --status
+        unzip -q "$support/sources/backend.zip" -d "$stage"
+        cd -- "$stage/ps2-native-recomp-0.0.5"
+        find . -type f \( -name '*.sh' -o -name '*.cpp' -o -name '*.hpp' -o -name '*.c' -o \
+            -name '*.h' -o -name '*.inc' -o -name CMakeLists.txt \) -exec sed -i 's/\r$//' {} +
+        tar -xf "$support/sources/libchdr.tar.gz"
+        for patch in "${patches[@]}"; do
+            GIT_CEILING_DIRECTORIES="$stage" git apply --no-index -- "$support/patches/$patch" ||
+                die 3 "Could not apply $patch."
+        done
+        if [[ -d $setup/downloads ]]; then ln -s "$setup/downloads" downloads; fi
+        mv -T -- "$PWD" "$backend"
+    )
+}
+
+build_runner() {
+    [[ -n $CXX ]] || die 3 'Install Clang 18 or newer before running native Linux setup.'
+    export PS2_LIBCHDR_DIR="$backend/$chd_directory"
+    cd -- "$backend"
+    bash scripts/port.sh "$@" "$disc" --native-only --no-explore
+}
+
+progress 0.05 'Preparing the local tools'
+install_backend generic
+if [[ ${disc,,} == *.chd ]]; then
+    export PS2_DVD_READER="$backend/build/dvd-reader/ps2dvdread"
+    if [[ ! -x $PS2_DVD_READER ]]; then
+        ((!direct)) || die 3 'Run --prepare with the DVD CHD before using --direct.'
+        PS2_PORT_DVD_READER_ONLY=1 build_runner disc-inspection > "$log" 2>&1 || report_build_error
+    fi
+fi
+
+identity=$(python3 -B -I "$support/Inspect-GameDisc.py" "$backend" "$install/recomplauncher.json" "$game_archive" "$disc") ||
+    die 2 'Unable to identify the selected PS2 disc.'
+if ((inspect)); then printf '%s\n' "$identity"; exit 0; fi
+read -r serial elf layout video < <(python3 -c \
+    'import json, sys; d = json.load(sys.stdin); print(d["serial"], d["elf"], d["layout"], d["video"])' <<< "$identity")
+if [[ $serial == "$reference_serial" && $elf == "$reference_elf" && $layout == "$reference_layout" ]]; then
+    if ((${#reference_patches[@]})); then
+        install_backend reference
+        export PS2_TOCA_EFU_TIMING=${PS2_TOCA_EFU_TIMING:-1}
+    fi
+fi
+serial=${serial,,}
+game="$game_prefix-$serial-$elf"
+runner="$backend/build/native-$game/ps2run"
+if [[ ! -x $runner || ! -f $runner.ready ]]; then
+    ((!direct)) || die 3 'Run --prepare for this disc first.'
+    progress 0.25 "Recompiling ${serial^^}"
+    build_runner "$game" > "$log" 2>&1 || report_build_error
+    [[ -x $runner ]] || report_build_error
+    printf '%s\n' "$game" > "$runner.ready"
+fi
+flock -u 7
+exec 7>&-
+printf '%s\n' "$disc" > "$data/disc-path.txt"
+if ((prepare)); then progress 1 'Ready to play'; exit 0; fi
+
+if [[ -z $display && ${RECOMPLAUNCHER:-} == 1 && ${RECOMPLAUNCHER_MODE:-} == bigpicture ]]; then
+    display=--fullscreen
+fi
+if [[ $display != --fullscreen ]]; then display=--window; fi
+if [[ $video == PAL ]]; then extra+=(--pal); fi
+if ((save)); then extra+=(--memcard "$data/toca-$serial.ps2"); fi
+export PS2_VU_CXX=${PS2_VU_CXX:-$CXX}
+runtime_cache="$data/cache/runtime/${backend##*/}/$game"
+export PS2_EE_LIVE=${PS2_EE_LIVE:-"$runtime_cache/ee"}
+export PS2_VU_LIVE=${PS2_VU_LIVE:-"$runtime_cache/vu"}
+if [[ ${RECOMPLAUNCHER:-} == 1 ]]; then export PS2_RECORD=${PS2_RECORD:-0}; fi
+export TMPDIR="$data/temp"
+mkdir -p -- "$TMPDIR"
+cd -- "$data"
+exec "$runner" --disc "$disc" --game-dir "$data" "$display" "${extra[@]}"

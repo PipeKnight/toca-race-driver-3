@@ -10,14 +10,14 @@ using System.Text;
 
 internal static class TocaRecomp
 {
-    private const string Version = "0.1.0-preview.8";
+    private const string Version = "0.1.0-preview.9";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
         "Usage: TocaRecomp.exe --disc PATH [--data-dir PATH] [--setup-dir PATH]\n" +
         "                     [--windowed | --fullscreen] [--direct | --setup-only] [--road-america PATH]\n" +
         "                     [--dtm-mod PATH] [--no-save] [--frame-limit COUNT]\n\n" +
-        "Run TOCA Race Driver 3 for Windows 11 x64 using your PS2 disc (SLUS-21182 v1.02).\n" +
+        "Run TOCA Race Driver 3 for Windows 11 x64 using your retail PS2 disc.\n" +
         "--disc PATH          ISO, DVD CHD, or folder containing the extracted disc files.\n" +
         "--data-dir PATH      Saves, settings, caches, and runtime logs. Defaults to the launcher folder.\n" +
         "--setup-dir PATH     Portable toolchain and build files. Defaults to setup under the data folder.\n" +
@@ -26,7 +26,8 @@ internal static class TocaRecomp
         "--windowed          Open a window (default).\n" +
         "--fullscreen        Open fullscreen.\n" +
         "--direct            Launch an existing build without running setup.\n" +
-        "--setup-only        Prepare or validate the local build and exit.\n" +
+        "--prepare           Build the local runner and exit (--setup-only also works).\n" +
+        "--inspect-disc      Print the disc's serial, revision and video mode.\n" +
         "--no-save           Run without a memory card.\n" +
         "--frame-limit COUNT Stop after this many guest frames (0 means no limit).\n" +
         "--help              Show this help message.\n" +
@@ -74,13 +75,16 @@ internal static class TocaRecomp
     private static int Launch(string[] args)
     {
         string disc = null;
-        string data = AppDomain.CurrentDomain.BaseDirectory;
+        string data = Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1"
+            ? Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA") : null;
+        if (string.IsNullOrEmpty(data)) data = AppDomain.CurrentDomain.BaseDirectory;
         string setup = null;
         string roadAmerica = null;
         string dtmMod = null;
         string display = null;
         bool direct = false;
         bool setupOnly = false;
+        bool inspectDisc = false;
         bool noSave = false;
         uint frameLimit = 0;
 
@@ -100,7 +104,9 @@ internal static class TocaRecomp
                     display = args[index];
                     break;
                 case "--direct": direct = true; break;
+                case "--prepare":
                 case "--setup-only": setupOnly = true; break;
+                case "--inspect-disc": inspectDisc = true; break;
                 case "--no-save": noSave = true; break;
                 case "--frame-limit":
                     if (++index == args.Length || !uint.TryParse(args[index], NumberStyles.None,
@@ -130,6 +136,7 @@ internal static class TocaRecomp
         };
         if (direct) command.Add("-Direct");
         if (setupOnly) command.Add("-SetupOnly");
+        if (inspectDisc) command.Add("-InspectDisc");
         if (noSave) command.Add("-NoSave");
         if (roadAmerica != null)
         {
@@ -141,7 +148,10 @@ internal static class TocaRecomp
             command.Add("-DtmModDirectory");
             command.Add(dtmMod);
         }
-        if (display == "--fullscreen") command.Add("-Fullscreen");
+        if (display == "--fullscreen" || (display == null &&
+            Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1" &&
+            Environment.GetEnvironmentVariable("RECOMPLAUNCHER_MODE") == "bigpicture"))
+            command.Add("-Fullscreen");
         if (frameLimit != 0)
         {
             command.Add("-FrameLimit");

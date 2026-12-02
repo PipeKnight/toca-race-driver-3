@@ -1,8 +1,13 @@
 # TOCA Race Driver 3 Recompilation for Windows 11 x64
 
-Version `0.1.0-preview.8` is a development preview for the North American PS2 disc `SLUS-21182` v1.02. Use a disc image from your own copy. The launcher compiles the original executable locally and reads the original disc at runtime. A PS2 BIOS and PCSX2 are unnecessary.
+Version `0.1.0-preview.9` is a development preview. Use an ISO or DVD CHD from your own retail PS2 copy. The launcher compiles the original executable locally and reads the disc at runtime. A PS2 BIOS and PCSX2 are unnecessary.
 
 ## Changes in this preview
+
+- Disc recognition reads the PS2 boot serial, archive layout and executable. Each executable gets its own runner. The North American `SLUS-21182` v1.02 remains the tested reference. The known European, Australian and Japanese retail serials are recognized and still need gameplay verification.
+- RecompLauncher can prepare the game from the selected disc without opening a game window. The profile includes the display mode, memory card and log paths. The Windows download is one portable EXE.
+
+## Modding features from the previous preview
 
 - The optional circuit pack supports authored Tsukuba alongside Foundry Oval, Road America, and both A1-Ring layouts. The Clio Cup track selector can display generated circuit outlines. Tsukuba's revised pit route and sixteen stalls classified all 20 cars in a five-lap race with a mandatory stop.
 - The Race Driver 2 circuit importer rebuilds the pit driving line, stall markers, and distances. It audits collisions across the pit route and supports standalone layouts. A1-Ring Short and Adelaide completed player pit service in Windows tests.
@@ -20,7 +25,7 @@ Place `TocaRecomp.exe` in a writable folder. The executable bundles its setup fi
 
 The first setup downloads and verifies a portable compiler and graphics dependencies, then builds the runner. Allow several minutes, an internet connection, and room for the setup and game data. The tested offline setup occupied about 2 GiB including dependency archives. Later launches reuse the local build. Keep the disc available for each launch. `--help` lists options for fullscreen, separate data and setup folders, and direct launch.
 
-A matching DVD CHD or folder of extracted disc files can also launch a prepared build. The ISO has the clean first-run coverage for this preview. [Supported disc checksums and more about setup](https://github.com/PipeKnight/toca-race-driver-3/blob/main/docs/windows-preview.md)
+For a DVD CHD, run the same command with its path. Extracted folders and mod overlays require the North American reference layout. [Disc compatibility and RecompLauncher setup](https://github.com/PipeKnight/toca-race-driver-3/blob/main/docs/recomplauncher.md)
 
 ## Saves and updates
 

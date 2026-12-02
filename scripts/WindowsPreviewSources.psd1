@@ -1,5 +1,9 @@
 @{
     SetupRevision = 2
+    LinuxName = 'TocaRecomp'
+    GameTitle = 'TOCA Race Driver 3'
+    GameArchive = 'RDH'
+    GamePrefix = 'toca'
     Backend = @{
         File = 'ps2-native-recomp-v0.0.5.zip'
         Url = 'https://github.com/exoteric33/ps2-native-recomp/releases/download/v0.0.5/ps2-native-recomp-v0.0.5.zip'
@@ -22,6 +26,8 @@
         'ps2-native-recomp-v0.0.5-dvd-folder.patch'
         'ps2-native-recomp-v0.0.5-windows-portable.patch'
         'ps2-native-recomp-v0.0.5-windows-build-paths.patch'
+    )
+    ReferencePatches = @(
         'ps2-native-recomp-v0.0.5-road-america.patch'
         'ps2-native-recomp-v0.0.5-dtm-mod.patch'
         'ps2-native-recomp-v0.0.5-a1-ring.patch'
@@ -43,6 +49,12 @@
         'ps2-native-recomp-v0.0.5-replay-camera-lookup.patch'
         'ps2-native-recomp-v0.0.5-imported-track-detail.patch'
     )
+    SetupPatches = @(
+        'ps2-native-recomp-v0.0.5-disc-reader-only.patch'
+    )
+    ReferenceSerial = 'SLUS-21182'
+    ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'
+    ReferenceLayout = 'be777ae0d85bdec087e73a60a5ef16fe'
     DependencyArchives = @(
         'busybox-w64u-FRP-6075-g169694ebd.exe'
         'cmake-4.4.4-windows-x86_64.zip'
