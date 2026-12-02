@@ -32,7 +32,7 @@ from Ps2TrackScene import Scene, scene_append
 class ModAssetTests(unittest.TestCase):
     def test_ai_speed_audit_compares_low_byte_counts_with_route_checkpoints(self):
         events = ((0., 0., 100., 10, 0, 0, 0), (0., 0., 200., 10, 1, 0, 0))
-        record = struct.pack("<IHH", 0, 130, 0)
+        record = struct.pack("<Ihh", 0, 130, -7)
 
         def profile(count, high_byte=0):
             return struct.pack("<IIHBB", 12, 8, 0, count, high_byte) + record * count
@@ -41,13 +41,22 @@ class ModAssetTests(unittest.TestCase):
                     b"osc1_dt.aib": profile(1), b"osc1_broken.aib": profile(2)[:-1]}
         template = b"BIGF" + bytes(0x400 - 4)
         archive = repack_bigf(template, payloads, 0x100, 0x100, len(template))
-        report = audit_ai_speed_profiles(archive, members(archive), SimpleNamespace(events=events))
+        main = SimpleNamespace(events=events)
+        report = audit_ai_speed_profiles(archive, members(archive), main, "OSC1_DT.AIB")
         self.assertEqual(report["profile_record_counts"]["osc1_____.aib"], 2)
         self.assertTrue(report["has_complete_fallback_profile"])
         self.assertEqual(report["short_profiles"], ["osc1_dt.aib"])
         self.assertEqual(report["surplus_profiles"], ["osc1_rccu.aib"])
         self.assertEqual(report["invalid_profiles"], ["osc1_broken.aib"])
         self.assertEqual([checkpoint["tag"] for checkpoint in report["checkpoints"]], [0, 1])
+        selected = report["selected_profile"]
+        self.assertEqual(selected["missing_record_default_kmh"], 40)
+        self.assertEqual(selected["checkpoints"], [
+            {"station": 0, "distance_m": 100., "tag": 0, "record_speed_kmh": 130, "record_adjustment": -7},
+            {"station": 1, "distance_m": 200., "tag": 1, "record_speed_kmh": None, "record_adjustment": None},
+        ])
+        with self.assertRaisesRegex(ValueError, "No valid AI speed profile"):
+            audit_ai_speed_profiles(archive, members(archive), main, "osc1_broken.aib")
 
     def test_selector_padding_is_decoded_from_the_full_disc_extent(self):
         archive = b"JPAK" + b"track maps" * 40

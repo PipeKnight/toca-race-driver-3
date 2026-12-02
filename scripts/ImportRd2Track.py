@@ -127,11 +127,13 @@ def check_ground_segments(mesh, routes, closed=()):
             for name, gaps in check_ground(mesh, samples)}
 
 
-def audit_ai_speed_profiles(nested, directory, main):
+def audit_ai_speed_profiles(nested, directory, main, profile_name=None):
     checkpoints = [{"station": station, "distance_m": round(event[2], 2), "tag": event[4]}
                    for station, event in enumerate(main.events) if event[3] == 10]
+    expected = len(checkpoints)
     profile_counts = {}
     invalid_profiles = []
+    selected_profile = None
     for member in directory:
         if not member.name.lower().endswith(".aib"):
             continue
@@ -146,8 +148,19 @@ def audit_ai_speed_profiles(nested, directory, main):
             invalid_profiles.append(member.name)
             continue
         profile_counts[member.name] = count
-    expected = len(checkpoints)
-    return {
+        if profile_name is not None and member.name.casefold() == profile_name.casefold():
+            used = min(count, expected)
+            records = tuple(struct.iter_unpack("<4xhh", data[offset:offset + used * stride]))
+            records += ((None, None),) * (expected - used)
+            selected_profile = {
+                "member": member.name,
+                "missing_record_default_kmh": 40,
+                "checkpoints": [
+                    {**checkpoint, "record_speed_kmh": speed, "record_adjustment": adjustment}
+                    for checkpoint, (speed, adjustment) in zip(checkpoints, records, strict=True)
+                ],
+            }
+    report = {
         "checkpoints": checkpoints,
         "profile_record_counts": profile_counts,
         "short_profiles": [name for name, count in profile_counts.items() if count < expected],
@@ -156,9 +169,14 @@ def audit_ai_speed_profiles(nested, directory, main):
         "has_complete_fallback_profile": any(name.casefold() == "osc1_____.aib" and count >= expected
                                              for name, count in profile_counts.items()),
     }
+    if profile_name is not None:
+        if selected_profile is None:
+            raise ValueError(f"No valid AI speed profile named {profile_name!r}")
+        report["selected_profile"] = selected_profile
+    return report
 
 
-def audit_pack(pack, slot, weather="sunny"):
+def audit_pack(pack, slot, weather="sunny", profile_name=None):
     root = pack if slot == "tqa1" else pack / slot
     if weather == "rain":
         root = root / "rain"
@@ -194,7 +212,7 @@ def audit_pack(pack, slot, weather="sunny"):
         "stations": {route.label: len(route.events) for route in (main, pit, grid)},
         "sector_markers": [{"station": i, "distance_m": distance, "argument": argument}
                            for i, distance, argument in sectors],
-        "ai_speed_profiles": audit_ai_speed_profiles(nested, directory, main),
+        "ai_speed_profiles": audit_ai_speed_profiles(nested, directory, main, profile_name),
         "pit_entry_markers_m": [round(event[2], 2) for event in main.events if event[3] in (1, 3)],
         "pit_first_gate_station": first_pit_gate,
         "pit_approach_widths_m": approach_widths,
@@ -218,6 +236,7 @@ def main():
     audit.add_argument("pack", type=Path)
     audit.add_argument("--slot", choices=("tqa1", "tqa2", "tqa3", "tqa4", "tqa5"), default="tqa1")
     audit.add_argument("--weather", choices=("sunny", "rain"), default="sunny")
+    audit.add_argument("--ai-profile", help="show the stored values for one AIB archive member")
     for command in (catalog, convert):
         command.add_argument("--rd2-disc", type=Path, required=True)
     convert.add_argument("layout", type=str.lower)
@@ -228,7 +247,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "audit":
-            print(json.dumps(audit_pack(args.pack, args.slot, args.weather), indent=2))
+            print(json.dumps(audit_pack(args.pack, args.slot, args.weather, args.ai_profile), indent=2))
             return
         layouts = circuits(scan_disc(args.rd2_disc))
         if args.command == "catalog":
