@@ -1,0 +1,85 @@
+name: RecompLauncher packaging
+on: [pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Validate the disc detector and launcher profile
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/ci | Out-Null
+          python -B scripts/test_game_disc.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Invoke-WebRequest 'https://recomplauncher.com/schema/recomplauncher.json' -OutFile build/ci/schema.json
+          python -m pip install jsonschema==4.23.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "import json, jsonschema; from pathlib import Path; jsonschema.validate(json.loads(Path('recomplauncher.json').read_text(encoding='utf-8')), json.loads(Path('build/ci/schema.json').read_text(encoding='utf-8')))"
+          exit $LASTEXITCODE
+
+      - name: Fetch pinned sources
+        shell: pwsh
+        run: |
+          $sources = Import-PowerShellDataFile scripts/WindowsPreviewSources.psd1
+          foreach ($source in $sources.Backend, $sources.Chd) {
+            $archive = Join-Path build/ci $source.File
+            Invoke-WebRequest $source.Url -OutFile $archive
+            if ((Get-FileHash -LiteralPath $archive).Hash -ne $source.SHA256) {
+              throw "Unexpected source checksum for $($source.File)."
+            }
+          }
+
+      - name: Build and verify the portable EXE
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & ./scripts/New-WindowsPreview.ps1 -CatalogAsset -Destination build/ci/windows -ArchiveCache build/ci
+          $package = Get-Item -LiteralPath build/ci/windows/TocaRecomp-Windows-x64.exe
+          & $package.FullName --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash 'build/ci/windows/recomplauncher.json').Hash -ne (Get-FileHash 'recomplauncher.json').Hash) {
+            throw 'The packaged profile differs from the source profile.'
+          }
+          $publishedHash = ((Get-Content -LiteralPath "$($package.FullName).sha256" -Raw) -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $package.FullName).Hash -ne $publishedHash) {
+            throw 'The Windows package checksum does not match.'
+          }
+
+      - name: Build and verify the Linux tarball
+        if: runner.os == 'Linux'
+        shell: pwsh
+        run: |
+          & ./scripts/New-LinuxAppDir.ps1 -Destination build/ci/AppDir -ArchiveCache build/ci -Version '0.0.0-ci'
+          bash -n build/ci/AppDir/AppRun
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bash scripts/Package-LinuxPreview.sh build/ci/AppDir build/ci/linux
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location build/ci/linux
+          try {
+            $package = Get-Item -Path *.tar.gz
+            sha256sum --check "$($package.Name).sha256"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            New-Item -ItemType Directory unpacked | Out-Null
+            tar -xzf $package.Name -C unpacked
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+          $env:RECOMPLAUNCHER = '1'
+          $env:APPDIR = (Resolve-Path build/ci/linux/unpacked).Path
+          $env:APPIMAGE = $null
+          & "$env:APPDIR/AppRun" --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash "$env:APPDIR/recomplauncher.json").Hash -ne (Get-FileHash 'recomplauncher.json').Hash) {
+            throw 'The packaged profile differs from the source profile.'
+          }

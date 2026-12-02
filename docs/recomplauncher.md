@@ -51,6 +51,8 @@ Native setup needs Bash, coreutils, Git, Python 3, CMake, Ninja, unzip, curl, a 
 
 ## Local release checks
 
+The RecompLauncher packaging workflow runs on pull requests and can also be started in GitHub Actions. Its Windows and Linux jobs validate the profile and disc detector and build the portable EXE or Linux tarball, respectively. Gameplay checks use the owner's copies and are run locally.
+
 The Windows candidate built 224 game units from `SLUS-21182` v1.02 and booted both ISO and DVD CHD for 600 guest frames on an RTX 4070 using Direct3D 12. Existing Sprintcar profile input reached frame 3,120. It read 341 card pages and wrote none. The memory card copy kept its original contents.
 
 The profile passed the RecompLauncher JSON schema. The Linux tarball and AppImage both included byte-for-byte copies of the profile at their roots. In Ubuntu 24.04 under WSLg, the unpacked candidate prepared successfully with `APPIMAGE` unset. Both the ISO and the DVD CHD ran for 180 guest frames with Vulkan software rendering. Switching disc format reused the prepared build. The launcher wrote `keys.ini` under the selected data folder and kept the install tree unchanged. The standalone Windows launcher also booted for 180 guest frames from a full extraction of the reference ISO.
