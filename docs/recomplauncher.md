@@ -1,0 +1,69 @@
+# RecompLauncher submission
+
+Prepare the `v0.1.0-preview.9` preview from this checkout. Players supply their retail PlayStation 2 ISO or DVD CHD. The release contains the launcher, source archives and patches. Setup generates the runner locally, and Play continues to read the player's disc.
+
+## Disc compatibility
+
+The normal launcher reads `SYSTEM.CNF`, validates the retail PS2 serial and the `RDH` archive files, and checks that `BOOT2` names a MIPS ELF. It uses `VMODE` for PAL or NTSC and derives the default from the serial when the field is absent. The runner and live code caches are keyed by executable content and the backend patch set. The launcher accepts revisions without a full-image size or checksum allowlist.
+
+The recognized retail serials are `SLES-53087`, `SLES-53088`, `SLES-53089`, `SLUS-21182`, `SLPM-66881`, `SLPM-55046`. This list follows the [PCSX2 game index](https://raw.githubusercontent.com/PCSX2/pcsx2/master/bin/resources/GameIndex.yaml). Disc recognition is separate from gameplay verification. The local gameplay reference is `SLUS-21182` v1.02. Record the title, serial, revision, boot, race finish, autosave and cold reload for each other retail build before advertising it as tested. The TOCA 3 extracted-folder reader, Road America pack and DTM overlays still require the US reference executable and archive layout. Other discs use the generic backend without reference-specific mod hooks.
+
+Saves are named after the disc's serial. The reference keeps its existing `toca-slus-21182.ps2` name. Regional saves stay in separate cards, and changing the disc format keeps the card for that serial.
+
+## Windows candidate
+
+Keep the Windows download as one portable executable. Run the package build from the repository root in PowerShell.
+
+```powershell
+.\scripts\New-WindowsPreview.ps1 -CatalogAsset -Destination build\catalog\windows `
+    -ArchiveCache 'C:\Downloads\recomp-sources'
+```
+
+Upload `TocaRecomp-Windows-x64.exe` and its `.sha256` file for the Windows preview. Use the staged folder for RecompLauncher's local **Add a build** check. The profile is also embedded as a setup resource. For a bare EXE, request the catalog profile fallback and give the catalog maintainer the exact `recomplauncher.json` from the build. The launcher guide documents reading metadata from the archive, AppImage or catalog. [RecompLauncher developer guide](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md#where-the-file-goes)
+
+## Native Linux candidates
+
+Use the same pinned upstream ZIP and libchdr archive from [WindowsPreviewSources.psd1](../scripts/WindowsPreviewSources.psd1). Stage the AppDir on Windows or any machine with PowerShell 7.
+
+```powershell
+.\scripts\New-LinuxAppDir.ps1 -ArchiveCache 'C:\Downloads\recomp-sources' `
+    -Destination build\catalog\AppDir -Version '0.1.0-preview.9'
+```
+
+In Linux, package the same AppDir both ways. Use a verified x86-64 [AppImageTool](https://github.com/AppImage/appimagetool/releases/tag/1.9.1) and [Type 2 x86-64 runtime](https://github.com/AppImage/type2-runtime/releases).
+
+```bash
+bash scripts/Package-LinuxPreview.sh build/catalog/AppDir build/catalog/linux \
+    /path/to/appimagetool-x86_64.AppImage /path/to/runtime-x86_64
+```
+
+Native setup needs Bash, coreutils, Git, Python 3, CMake, Ninja, unzip, curl, a current Clang with a C++ library that provides `<format>`, SDL2 development files and a Vulkan-capable desktop for hardware rendering. It downloads the pinned graphics dependency on a clean setup. The packager bundles sources, so the player builds on the target Linux host. Verify on a clean Linux desktop and Steam Deck before listing either as tested. Flatpak and Proton need their own setup and race checks.
+
+## RecompLauncher checks
+
+- Add the staged Windows directory or unpacked Linux package using **Settings → Developers → Add a build**. Inspect the Developer tab, choose a retail PS2 disc, run Easy Setup and then Play.
+- Confirm setup reports progress and returns success without starting the game. Change to a second retail disc, run setup, and check that Play opens the matching runner. Keep the disc available after setup.
+- Confirm automatic display mode uses fullscreen in Big Picture. Check that the Windowed and Fullscreen settings override it.
+- Run the unpacked Linux `AppRun` with `APPDIR` set to the install folder and `APPIMAGE` unset. Confirm cards, `keys.ini`, logs and build caches live under the selected data directory. Inspect the AppImage's root profile and repeat from the tarball.
+- Both platforms use the explicit `--data-dir` or `RECOMPLAUNCHER_DATA` in managed mode. The profile uses `{data}/cache/setup` for the local build and declares the memory cards and settings for backup.
+- The executables have no self-update path. Managed launches go directly through the profile and disable automatic input recording by default.
+- Upload the original square icon from [store-art](../store-art/) and three distinct 16:9 screenshots captured in a race at 1920×1080 or higher. Keep screenshots outside the downloadable packages.
+
+## Local release checks
+
+The Windows candidate built 224 game units from `SLUS-21182` v1.02 and booted both ISO and DVD CHD for 600 guest frames on an RTX 4070 using Direct3D 12. Existing Sprintcar profile input reached frame 3,120. It read 341 card pages and wrote none. The memory card copy kept its original contents.
+
+The profile passed the RecompLauncher JSON schema. The Linux tarball and AppImage both included byte-for-byte copies of the profile at their roots. In Ubuntu 24.04 under WSLg, the unpacked candidate prepared successfully with `APPIMAGE` unset. Both the ISO and the DVD CHD ran for 180 guest frames with Vulkan software rendering. Switching disc format reused the prepared build. The launcher wrote `keys.ini` under the selected data folder and kept the install tree unchanged. The standalone Windows launcher also booted for 180 guest frames from a full extraction of the reference ISO.
+
+The submission artwork is under `local/recomplauncher-store-art/` on the test PC. It contains the 1024×1024 project icon and three unedited 1920×1080 gameplay captures from the Windows candidate. Each PNG is under 8 MB. The captures show the Silverstone grid from a trackside camera and two sections of the UK Rally stage.
+
+## Wider release coverage
+
+- The Windows preview prepares itself with pinned build tools. Standalone players need network access for first setup unless they preseed the dependency cache.
+- The native Linux preview requires host build dependencies. Bundling a portable Linux toolchain is a larger packaging change needed for setup on an unmodified Steam Deck. SteamOS, Bazzite, Flatpak and Proton need hardware and controller checks before listing them as tested.
+- Verify more retail regions with their original discs. The profile uses serial checks and omits the optional `dumps` badge, which would read the entire disc at setup.
+- Recomp Achievements are outside this preview. Defining and verifying completion events would be a separate feature.
+
+## Send to the catalog
+
+The submission form is [RecompLauncher Submit](https://recomplauncher.com/submit). Use preview status and list only the platform and region combinations verified on their real hardware. GitHub release checksums and pinned source-archive SHA-256 values are independent of player-disc compatibility.

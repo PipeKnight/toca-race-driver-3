@@ -1,6 +1,6 @@
 # Windows preview launcher
 
-The launcher packages the first-run setup for Windows 11 x64. Supply your own North American PS2 disc, `SLUS-21182` v1.02, as an ISO, a matching DVD CHD, or a directory of extracted disc files. Keep the disc available at launch. The launcher builds the runner locally and reads the original disc in place. The package includes the launcher, setup scripts, patches, and pinned upstream source archives.
+The launcher packages first-run setup for Windows 11 x64. Supply your own retail PS2 disc as an ISO or DVD CHD. The launcher identifies its boot serial, archive layout and executable, builds the runner locally, and reads the disc in place. The extracted-folder reader and the local mod overlays require the North American `SLUS-21182` reference layout. The package includes the launcher, setup scripts, patches, and pinned upstream source archives. See [retail regions and RecompLauncher packaging](recomplauncher.md).
 
 Windows `v0.1.0-preview.8` ships as a single portable `TocaRecomp.exe`. It supports Tsukuba in the fifth optional circuit slot, generated circuit selection icons, and the experimental DB5 overlay. Clean installation uses Windows Sandbox with software graphics. Direct3D 12 race tests use an existing Windows 11 installation. [Windows x64 release](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v0.1.0-preview.8)
 
@@ -28,7 +28,7 @@ The first launch fetches and verifies the portable compiler and graphics depende
 
 For an offline first launch with the older `0.1.0-preview.2` executable, choose a setup directory without square brackets. Release `0.1.0-preview.3` passed the [offline setup test with brackets](#offline-setup-in-paths-with-brackets).
 
-After setup, the same command runs the local build. Use `--direct` to require an existing build, or `--setup-only` to prepare the build without starting the game. `--help` lists all switches. For example, this command stores game data and build files in separate directories and starts fullscreen.
+After setup, the same command runs the local build. Use `--direct` to require an existing build, or `--prepare` to prepare the build without starting the game. The existing `--setup-only` spelling also works. `--help` lists all switches. This command stores game data and build files in separate directories and starts fullscreen.
 
 ```powershell
 .\TocaRecomp.exe --disc 'D:\Games\TOCA Race Driver 3.iso' `
