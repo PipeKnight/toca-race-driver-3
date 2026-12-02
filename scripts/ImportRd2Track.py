@@ -127,13 +127,45 @@ def check_ground_segments(mesh, routes, closed=()):
             for name, gaps in check_ground(mesh, samples)}
 
 
+def audit_ai_speed_profiles(nested, directory, main):
+    checkpoints = [{"station": station, "distance_m": round(event[2], 2), "tag": event[4]}
+                   for station, event in enumerate(main.events) if event[3] == 10]
+    profile_counts = {}
+    invalid_profiles = []
+    for member in directory:
+        if not member.name.lower().endswith(".aib"):
+            continue
+        data = member.read(nested)
+        if len(data) < 12:
+            invalid_profiles.append(member.name)
+            continue
+        offset, stride = struct.unpack_from("<II", data)
+        # The guest reads only the low byte, including when byte 11 is nonzero.
+        count = data[10]
+        if offset < 12 or stride != 8 or offset + count * stride > len(data):
+            invalid_profiles.append(member.name)
+            continue
+        profile_counts[member.name] = count
+    expected = len(checkpoints)
+    return {
+        "checkpoints": checkpoints,
+        "profile_record_counts": profile_counts,
+        "short_profiles": [name for name, count in profile_counts.items() if count < expected],
+        "surplus_profiles": [name for name, count in profile_counts.items() if count > expected],
+        "invalid_profiles": invalid_profiles,
+        "has_complete_fallback_profile": any(name.casefold() == "osc1_____.aib" and count >= expected
+                                             for name, count in profile_counts.items()),
+    }
+
+
 def audit_pack(pack, slot, weather="sunny"):
     root = pack if slot == "tqa1" else pack / slot
     if weather == "rain":
         root = root / "rain"
     data = (root / "TRACK.JPK").read_bytes()
     nested = find_member(data, "osc1.big")[0].read(data)
-    main, pit, grid = read_route(find_member(nested, "osc1.ail")[0].read(nested))
+    route, directory = find_member(nested, "osc1.ail")
+    main, pit, grid = read_route(route.read(nested))
     mesh = Collision(find_member(data, "col.col")[0].read(data))
     lanes = {
         "main": main.lanes[3],
@@ -162,6 +194,7 @@ def audit_pack(pack, slot, weather="sunny"):
         "stations": {route.label: len(route.events) for route in (main, pit, grid)},
         "sector_markers": [{"station": i, "distance_m": distance, "argument": argument}
                            for i, distance, argument in sectors],
+        "ai_speed_profiles": audit_ai_speed_profiles(nested, directory, main),
         "pit_entry_markers_m": [round(event[2], 2) for event in main.events if event[3] in (1, 3)],
         "pit_first_gate_station": first_pit_gate,
         "pit_approach_widths_m": approach_widths,
@@ -181,7 +214,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     catalog = commands.add_parser("catalog", help="list layouts, route archives, and indexed scenes")
     convert = commands.add_parser("build", help="build a playable single-layout pack for a compatible donor")
-    audit = commands.add_parser("audit", help="check route markers and collision in a built circuit pack")
+    audit = commands.add_parser("audit", help="check route markers, AI speed profiles, and collision")
     audit.add_argument("pack", type=Path)
     audit.add_argument("--slot", choices=("tqa1", "tqa2", "tqa3", "tqa4", "tqa5"), default="tqa1")
     audit.add_argument("--weather", choices=("sunny", "rain"), default="sunny")
