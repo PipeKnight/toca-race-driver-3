@@ -10,7 +10,7 @@ using System.Text;
 
 internal static class TocaRecomp
 {
-    private const string Version = "0.1.0-preview.9";
+    private const string Version = "1.0.0";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -25,6 +25,8 @@ internal static class TocaRecomp
         "--dtm-mod PATH       Load local DTM car overlays and use a separate memory card.\n" +
         "--windowed          Open a window (default).\n" +
         "--fullscreen        Open fullscreen.\n" +
+        "--widescreen        Request 16:9 output while preserving its aspect ratio.\n" +
+        "--render-scale N    Set internal resolution to 1x, 2x, 3x, or 4x.\n" +
         "--direct            Launch an existing build without running setup.\n" +
         "--prepare           Build the local runner and exit (--setup-only also works).\n" +
         "--inspect-disc      Print the disc's serial, revision and video mode.\n" +
@@ -82,6 +84,8 @@ internal static class TocaRecomp
         string roadAmerica = null;
         string dtmMod = null;
         string display = null;
+        string renderScale = null;
+        bool widescreen = false;
         bool direct = false;
         bool setupOnly = false;
         bool inspectDisc = false;
@@ -104,6 +108,12 @@ internal static class TocaRecomp
                     display = args[index];
                     break;
                 case "--direct": direct = true; break;
+                case "--widescreen": widescreen = true; break;
+                case "--render-scale":
+                    if (++index == args.Length || args[index].Length != 1 || args[index][0] < '1' || args[index][0] > '4')
+                        throw new ArgumentException("--render-scale requires 1, 2, 3, or 4.");
+                    renderScale = args[index];
+                    break;
                 case "--prepare":
                 case "--setup-only": setupOnly = true; break;
                 case "--inspect-disc": inspectDisc = true; break;
@@ -138,6 +148,7 @@ internal static class TocaRecomp
         if (setupOnly) command.Add("-SetupOnly");
         if (inspectDisc) command.Add("-InspectDisc");
         if (noSave) command.Add("-NoSave");
+        if (widescreen) command.Add("-Widescreen");
         if (roadAmerica != null)
         {
             command.Add("-RoadAmericaDirectory");
@@ -162,6 +173,7 @@ internal static class TocaRecomp
         string powershell = Path.Combine(powershellHome, "powershell.exe");
         var startInfo = new ProcessStartInfo(powershell, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
         startInfo.EnvironmentVariables["PSModulePath"] = Path.Combine(powershellHome, "Modules");
+        if (renderScale != null) startInfo.EnvironmentVariables["PS2_SCALE"] = renderScale;
         using (Process helper = Process.Start(startInfo))
         {
             helper.WaitForExit();

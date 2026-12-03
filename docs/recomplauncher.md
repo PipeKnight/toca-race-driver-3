@@ -1,6 +1,6 @@
 # RecompLauncher submission
 
-Prepare the `v0.1.0-preview.9` preview from this checkout. Players supply their retail PlayStation 2 ISO or DVD CHD. The release contains the launcher, source archives and patches. Setup generates the runner locally, and Play continues to read the player's disc.
+Prepare the `v1.0.0` release from this checkout. Players supply their retail PlayStation 2 ISO or DVD CHD. The release contains the launcher, source archives and patches. Setup generates the runner locally, and Play continues to read the player's disc.
 
 ## Disc compatibility
 
@@ -27,7 +27,7 @@ Use the same pinned upstream ZIP and libchdr archive from [WindowsPreviewSources
 
 ```powershell
 .\scripts\New-LinuxAppDir.ps1 -ArchiveCache 'C:\Downloads\recomp-sources' `
-    -Destination build\catalog\AppDir -Version '0.1.0-preview.9'
+    -Destination build\catalog\AppDir -Version '1.0.0'
 ```
 
 In Linux, package the same AppDir both ways. Use a verified x86-64 [AppImageTool](https://github.com/AppImage/appimagetool/releases/tag/1.9.1) and [Type 2 x86-64 runtime](https://github.com/AppImage/type2-runtime/releases).
@@ -72,11 +72,11 @@ The submission artwork is under `local/recomplauncher-store-art/` on the test PC
 
 ## Wider release coverage
 
-- The Windows preview prepares itself with pinned build tools. Standalone players need network access for first setup unless they preseed the dependency cache.
+- The Windows launcher prepares itself with pinned build tools. Standalone players need network access for first setup unless they preseed the dependency cache.
 - SteamOS, Bazzite, Flatpak and Proton need deployment and controller checks before listing them as tested.
 - Verify more retail regions with their original discs. The profile uses serial checks and omits the optional `dumps` badge, which would read the entire disc at setup.
-- Recomp Achievements are outside this preview. Defining and verifying completion events would be a separate feature.
+- Recomp Achievements need separate completion events and verification.
 
 ## Send to the catalog
 
-The submission form is [RecompLauncher Submit](https://recomplauncher.com/submit). Use preview status and list only the platform and region combinations verified on their real hardware. GitHub release checksums and pinned source-archive SHA-256 values are independent of player-disc compatibility.
+The submission form is [RecompLauncher Submit](https://recomplauncher.com/submit). List the platform and region combinations verified on their real hardware. GitHub release checksums and pinned source-archive SHA-256 values are independent of player-disc compatibility.

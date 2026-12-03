@@ -3,6 +3,7 @@ param(
     [Alias('Iso')]
     [string]$Disc,
     [switch]$Fullscreen,
+    [switch]$Widescreen,
     [switch]$NoSave,
     [uint32]$FrameLimit = 0,
     [string]$PreparedDirectory,
@@ -127,6 +128,7 @@ if (!$ValidateOnly -or $isFolder -or $isChd) {
         $memoryCard = Join-Path $gameDir $cardName
         $runnerArgs += @('--memcard', (Quote-RunnerPath $memoryCard))
     }
+    if ($Widescreen) { $runnerArgs += '--widescreen' }
     if ($FrameLimit) {
         $runnerArgs += @('--frames', $FrameLimit)
     }

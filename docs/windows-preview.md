@@ -1,4 +1,4 @@
-# Windows preview launcher
+# Portable Windows release
 
 The launcher packages first-run setup for Windows 11 x64. Supply your own retail PS2 disc as an ISO or DVD CHD. The launcher identifies its boot serial, archive layout and executable, builds the runner locally, and reads the disc in place. The extracted-folder reader and the local mod overlays require the North American `SLUS-21182` reference layout. The package includes the launcher, setup scripts, patches, and pinned upstream source archives. See [retail regions and RecompLauncher packaging](recomplauncher.md).
 
@@ -17,6 +17,8 @@ From the project directory, run this in PowerShell on Windows.
 The default output is `build\windows-preview-x64\TocaRecomp.exe`. Use `-Destination` to choose another directory and `-ArchiveCache` to choose where the build script keeps the two verified source archives. Copy `TocaRecomp.exe` to the test machine. It includes the setup scripts, patches, upstream source archives, license notice, and release notes.
 
 ## Set up and run the game
+
+Use `--fullscreen` for the monitor's desktop resolution, including 2560×1440 and 3840×2160. The optional `--render-scale 1` through `--render-scale 4` controls the internal PS2 rendering scale. `--widescreen` requests 16:9 from the game and preserves that picture format on ultrawide displays, with side bars. Higher scale settings need more GPU resources.
 
 From the package directory, run the launcher with the path to your disc.
 

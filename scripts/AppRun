@@ -34,6 +34,11 @@ while (($#)); do
         --direct) direct=1 ;;
         --inspect-disc) inspect=1 ;;
         --no-save) save=0 ;;
+        --widescreen) extra+=(--widescreen) ;;
+        --render-scale)
+            [[ ${2:-} =~ ^[1-4]$ ]] || die 2 '--render-scale requires 1, 2, 3, or 4.'
+            export PS2_SCALE=$2
+            shift ;;
         --fullscreen|--windowed)
             [[ -z $display || $display == "$1" ]] || die 2 'Choose either --windowed or --fullscreen.'
             display=$1 ;;
@@ -41,7 +46,8 @@ while (($#)); do
         --help)
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
-                '              [--frame-limit COUNT] [--inspect-disc]'
+                '              [--frame-limit COUNT] [--inspect-disc]' \
+                '              [--widescreen] [--render-scale 1|2|3|4]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;
     esac

@@ -9,6 +9,7 @@ param(
     [switch]$SetupOnly,
     [switch]$InspectDisc,
     [switch]$Fullscreen,
+    [switch]$Widescreen,
     [switch]$NoSave,
     [uint32]$FrameLimit
 )
@@ -247,6 +248,7 @@ try {
     if ($env:RECOMPLAUNCHER -eq '1' -and !$env:PS2_RECORD) { $env:PS2_RECORD = '0' }
     & $play -Disc $discPath -PreparedDirectory $runnerDirectory -DataDirectory $DataDirectory -CompilerPath $compiler `
         -RoadAmericaDirectory $RoadAmericaDirectory -DtmModDirectory $DtmModDirectory -Fullscreen:$Fullscreen -NoSave:$NoSave `
+        -Widescreen:$Widescreen `
         -FrameLimit $FrameLimit -DiscIdentity $identity -ReferenceLayout:$referenceLayout
     exit $LASTEXITCODE
 } catch {
