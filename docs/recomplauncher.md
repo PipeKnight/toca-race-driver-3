@@ -44,6 +44,7 @@ Use a Vulkan-capable desktop for hardware rendering. Verify a clean Linux deskto
 ## RecompLauncher checks
 
 - Add the staged Windows directory or unpacked Linux package using **Settings → Developers → Add a build**. Inspect the Developer tab, choose a retail PS2 disc, run Easy Setup and then Play.
+- RecompLauncher 0.90 Beta 70 shows Developer tools for a verified developer account or a library with an existing build added through Developer tools. A fresh signed-out profile hid the Developer section. The in-launcher Easy Setup and Play check is pending access to Developer tools.
 - Confirm setup reports progress and returns success without starting the game. Change to a second retail disc, run setup, and check that Play opens the matching runner. Keep the disc available after setup.
 - Confirm automatic display mode uses fullscreen in Big Picture. Check that the Windowed and Fullscreen settings override it.
 - Run the unpacked Linux `AppRun` with `APPDIR` set to the install folder and `APPIMAGE` unset. Confirm cards, `keys.ini`, logs and build caches live under the selected data directory. Inspect the AppImage's root profile and repeat from the tarball.
