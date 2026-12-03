@@ -64,6 +64,10 @@ A separate clean data directory forced the pinned Linux SDK from the release. Th
 
 On Windows, the published ZIP was unpacked and its manifest's prepare and start commands were run against the reference ISO with an existing build cache. Setup returned ready, Play reached 180 guest frames, and the extracted program and manifest kept their original hashes.
 
+The RecompLauncher submission check found Easy Setup in the published Windows ZIP. After attaching a new asset to an existing release, rerun **Look It Up** to refresh the file list and then **Check My Repo** to refresh the profile check.
+
+On Windows, a disposable copy of the release launcher used a nonmatching reference ELF fingerprint to select the generic backend with the original US disc. It built the runner in a separate cache, reached 600 guest frames, and reported zero audio underruns and dropped samples. This exercises the generic build and startup path. Booting an authentic disc from another region and completing a race on it still require that disc.
+
 The submission artwork is under `local/recomplauncher-store-art/` on the test PC. It contains the 1024×1024 project icon and three unedited 1920×1080 gameplay captures from the Windows candidate. Each PNG is under 8 MB. The captures show the Silverstone grid from a trackside camera and two sections of the UK Rally stage.
 
 ## Wider release coverage
