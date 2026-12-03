@@ -39,7 +39,7 @@ jobs:
             }
           }
 
-      - name: Build and verify the portable EXE
+      - name: Build and verify the Windows EXE and catalog ZIP
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -53,6 +53,22 @@ jobs:
           $publishedHash = ((Get-Content -LiteralPath "$($package.FullName).sha256" -Raw) -split '\s+')[0]
           if ((Get-FileHash -LiteralPath $package.FullName).Hash -ne $publishedHash) {
             throw 'The Windows package checksum does not match.'
+          }
+          $zip = @(Get-ChildItem -LiteralPath build/ci/windows -File -Filter '*-Windows-x64.zip')
+          if ($zip.Count -ne 1) { throw 'Expected one Windows catalog ZIP.' }
+          $zipHash = ((Get-Content -LiteralPath "$($zip[0].FullName).sha256" -Raw) -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $zip[0].FullName).Hash -ne $zipHash) {
+            throw 'The catalog ZIP checksum does not match.'
+          }
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath build/ci/unpacked-windows
+          $members = @($package.Name, 'recomplauncher.json')
+          if (@(Compare-Object $members (Get-ChildItem -LiteralPath build/ci/unpacked-windows -Name)).Count) {
+            throw 'The catalog ZIP must contain only the portable EXE and its profile at the root.'
+          }
+          foreach ($member in $members) {
+            if ((Get-FileHash -LiteralPath "build/ci/unpacked-windows/$member").Hash -ne (Get-FileHash -LiteralPath "build/ci/windows/$member").Hash) {
+              throw "The catalog ZIP contains a different $member."
+            }
           }
 
       - name: Build and verify the Linux tarball

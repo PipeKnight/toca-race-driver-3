@@ -79,9 +79,19 @@ try {
     [IO.File]::Delete($response)
     [IO.File]::Delete($stagedExe)
 }
-Copy-Item -LiteralPath (Join-Path $root 'recomplauncher.json') -Destination $destinationPath -Force
+$profile = Join-Path $destinationPath 'recomplauncher.json'
+Copy-Item -LiteralPath (Join-Path $root 'recomplauncher.json') -Destination $profile -Force
 if ($CatalogAsset) {
     $hash = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText("$exe.sha256", "$hash  $exeName`n")
+    $versionLine = & $exe --version
+    if ($LASTEXITCODE -ne 0 -or $versionLine -cnotmatch '^TOCA Race Driver 3 Recompilation ([0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?)$') {
+        throw 'Could not identify the version of the Windows catalog build.'
+    }
+    $zipName = "TocaRecomp-v$($Matches[1])-Windows-x64.zip"
+    $zip = Join-Path $destinationPath $zipName
+    Compress-Archive -LiteralPath @($exe, $profile) -DestinationPath $zip -Force
+    $zipHash = (Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$zip.sha256", "$zipHash  $zipName`n")
 }
 Write-Host "Windows preview executable built at $exe"
