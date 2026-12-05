@@ -71,6 +71,19 @@ jobs:
             }
           }
 
+      - name: Upload the verified Windows candidate
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: windows-release-candidate
+          path: |
+            build/ci/windows/TocaRecomp-Windows-x64.exe
+            build/ci/windows/TocaRecomp-Windows-x64.exe.sha256
+            build/ci/windows/TocaRecomp-v*-Windows-x64.zip
+            build/ci/windows/TocaRecomp-v*-Windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build and verify the Linux tarball
         if: runner.os == 'Linux'
         shell: pwsh
