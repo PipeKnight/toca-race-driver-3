@@ -16,6 +16,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $sources = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'WindowsPreviewSources.psd1')
+$backendInfo = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'WindowsBackend.json') -Raw | ConvertFrom-Json
 $play = Join-Path $PSScriptRoot 'Play-RecompiledToca.ps1'
 $setup = [IO.Path]::GetFullPath($SetupDirectory)
 if ($setup.Length -gt [IO.Path]::GetPathRoot($setup).Length) { $setup = $setup.TrimEnd('\') }
@@ -24,18 +25,6 @@ $compiler = Join-Path $toolchain 'llvm-mingw\bin\clang++.exe'
 $archives = Join-Path $PSScriptRoot 'sources'
 $patches = @($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches |
     ForEach-Object { Join-Path $PSScriptRoot "patches\$_" })
-
-function Get-SetupKey {
-    $parts = @($sources.SetupRevision, $sources.Backend.SHA256, $sources.Chd.SHA256)
-    $parts += @(Get-FileHash -LiteralPath $patches | Select-Object -ExpandProperty Hash)
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($parts -join "`n"))
-        [BitConverter]::ToString($hash).Replace('-', '').Substring(0, 12).ToLowerInvariant()
-    } finally {
-        $sha.Dispose()
-    }
-}
 
 function Install-Backend([string]$Destination) {
     foreach ($source in $sources.Backend, $sources.Chd) {
@@ -176,7 +165,8 @@ if (!$folder -and $extension -notin '.iso', '.chd') {
 $lock = $null
 $discHandle = $null
 try {
-    $backend = Join-Path $setup ('backend-' + (Get-SetupKey))
+    $backendKey = $backendInfo.reference_key
+    $backend = Join-Path $setup "backend-$backendKey"
     if (!$folder) { $discHandle = [IO.File]::Open($discPath, 'Open', 'Read', 'Read') }
     if ($SetupOnly) { Write-Output 'progress 0.05 Preparing the local tools' }
     [void][IO.Directory]::CreateDirectory($setup)
@@ -216,7 +206,8 @@ try {
         # Keep absolute-address mod hooks out of builds for other executables and archive layouts.
         $patches = @($sources.Patches + $sources.SetupPatches |
             ForEach-Object { Join-Path $PSScriptRoot "patches\$_" })
-        $backend = Join-Path $setup ('backend-' + (Get-SetupKey))
+        $backendKey = $backendInfo.generic_key
+        $backend = Join-Path $setup "backend-$backendKey"
         if (!(Test-Path -LiteralPath $backend -PathType Container) -and !$Direct) { Install-Backend $backend }
     }
     $game = 'toca-' + $identity.serial.ToLowerInvariant() + '-' + $identity.elf
@@ -242,7 +233,7 @@ try {
     if ($SetupOnly) { Write-Output 'progress 1 Ready to play'; exit 0 }
     $lock.Dispose()
     $lock = $null
-    $runtimeCache = Join-Path $DataDirectory "cache\runtime\$(Get-SetupKey)\$game"
+    $runtimeCache = Join-Path $DataDirectory "cache\runtime\$backendKey\$game"
     if (!$env:PS2_EE_LIVE) { $env:PS2_EE_LIVE = Join-Path $runtimeCache 'ee' }
     if (!$env:PS2_VU_LIVE) { $env:PS2_VU_LIVE = Join-Path $runtimeCache 'vu' }
     if ($env:RECOMPLAUNCHER -eq '1' -and !$env:PS2_RECORD) { $env:PS2_RECORD = '0' }

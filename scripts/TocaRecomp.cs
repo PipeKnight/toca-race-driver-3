@@ -8,9 +8,17 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 
+[assembly: AssemblyTitle("TOCA Race Driver 3 Recompilation")]
+[assembly: AssemblyDescription("Portable launcher for TOCA Race Driver 3 Recompilation")]
+[assembly: AssemblyProduct("TOCA Race Driver 3 Recompilation")]
+[assembly: AssemblyCompany("PipeKnight")]
+[assembly: AssemblyVersion(TocaRecomp.Version + ".0")]
+[assembly: AssemblyFileVersion(TocaRecomp.Version + ".0")]
+[assembly: AssemblyInformationalVersion(TocaRecomp.Version)]
+
 internal static class TocaRecomp
 {
-    private const string Version = "1.0.0";
+    internal const string Version = "1.0.0";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -139,12 +147,24 @@ internal static class TocaRecomp
         if (dtmMod != null && !Directory.Exists(dtmMod))
             throw new ArgumentException("DTM mod directory does not exist: " + dtmMod);
 
-        string support = PrepareSupport(data);
-        var command = new List<string> {
-            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", support,
-            "-Disc", disc, "-DataDirectory", data, "-SetupDirectory", setup
-        };
-        if (direct) command.Add("-Direct");
+        string python = Path.Combine(setup, "tools", "python", "python.exe");
+        if (direct && !File.Exists(python)) throw new IOException("Run --prepare before using --direct.");
+        string support = PrepareSupport(data, direct);
+        var command = new List<string>();
+        string powershellHome = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0");
+        string program;
+        if (direct)
+        {
+            program = python;
+            command.AddRange(new[] { "-B", "-I", Path.Combine(support, "Run-PreparedWindows.py") });
+        }
+        else
+        {
+            program = Path.Combine(powershellHome, "powershell.exe");
+            command.AddRange(new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-File", Path.Combine(support, "Launch-Windows.ps1") });
+        }
+        command.AddRange(new[] { "-Disc", disc, "-DataDirectory", data, "-SetupDirectory", setup });
         if (setupOnly) command.Add("-SetupOnly");
         if (inspectDisc) command.Add("-InspectDisc");
         if (noSave) command.Add("-NoSave");
@@ -169,11 +189,10 @@ internal static class TocaRecomp
             command.Add(frameLimit.ToString(CultureInfo.InvariantCulture));
         }
 
-        string powershellHome = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0");
-        string powershell = Path.Combine(powershellHome, "powershell.exe");
-        var startInfo = new ProcessStartInfo(powershell, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
-        startInfo.EnvironmentVariables["PSModulePath"] = Path.Combine(powershellHome, "Modules");
+        var startInfo = new ProcessStartInfo(program, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
+        if (!direct) startInfo.EnvironmentVariables["PSModulePath"] = Path.Combine(powershellHome, "Modules");
         if (renderScale != null) startInfo.EnvironmentVariables["PS2_SCALE"] = renderScale;
+        using (var discHandle = direct && File.Exists(disc) ? File.Open(disc, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
         using (Process helper = Process.Start(startInfo))
         {
             helper.WaitForExit();
@@ -181,28 +200,28 @@ internal static class TocaRecomp
         }
     }
 
-    private static string PrepareSupport(string data)
+    private static string PrepareSupport(string data, bool direct)
     {
         Assembly launcher = typeof(TocaRecomp).Assembly;
-        string[] resources = launcher.GetManifestResourceNames();
-        string entry = SupportPrefix + "Launch-Windows.ps1";
-        if (!resources.Contains(entry, StringComparer.Ordinal))
-            throw new IOException("The embedded setup script is missing.");
-
         // Different builds can use the same data directory without replacing each other's setup files.
         string directory = Path.Combine(data, ".launcher", launcher.ManifestModule.ModuleVersionId.ToString("N"));
-        foreach (string name in resources.Where(name => name.StartsWith(SupportPrefix, StringComparison.Ordinal)))
+        string[] resources = direct
+            ? new[] { "Run-PreparedWindows.py", "Inspect-GameDisc.py", "WindowsBackend.json", "recomplauncher.json" }
+                .Select(name => SupportPrefix + name).ToArray()
+            : launcher.GetManifestResourceNames().Where(name => name.StartsWith(SupportPrefix, StringComparison.Ordinal)).ToArray();
+        foreach (string name in resources)
         {
             string relative = name.Substring(SupportPrefix.Length).Replace('/', Path.DirectorySeparatorChar);
             string file = Path.Combine(directory, relative);
             using (Stream resource = launcher.GetManifestResourceStream(name))
             using (var contents = new MemoryStream())
             {
+                if (resource == null) throw new IOException("The embedded launcher file is missing: " + relative);
                 resource.CopyTo(contents);
                 WriteSupportFile(file, contents.ToArray());
             }
         }
-        return Path.Combine(directory, "Launch-Windows.ps1");
+        return directory;
     }
 
     private static void WriteSupportFile(string file, byte[] contents)

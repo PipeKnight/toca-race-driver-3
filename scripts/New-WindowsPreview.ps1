@@ -38,7 +38,7 @@ foreach ($source in $sources.Backend, $sources.Chd) {
     $resources["support/sources/$($source.File)"] = $archive
 }
 
-foreach ($name in 'Launch-Windows.ps1', 'Play-RecompiledToca.ps1', 'WindowsPreviewSources.psd1', 'Inspect-GameDisc.py') {
+foreach ($name in 'Launch-Windows.ps1', 'Play-RecompiledToca.ps1', 'WindowsPreviewSources.psd1', 'Inspect-GameDisc.py', 'Run-PreparedWindows.py') {
     $resources["support/$name"] = Join-Path $PSScriptRoot $name
 }
 $resources['support/recomplauncher.json'] = Join-Path $root 'recomplauncher.json'
@@ -50,15 +50,39 @@ $resources['support/README.md'] = Join-Path $root 'docs\windows-preview-release-
 [void][IO.Directory]::CreateDirectory($destinationPath)
 $exeName = if ($CatalogAsset) { 'TocaRecomp-Windows-x64.exe' } else { 'TocaRecomp.exe' }
 $exe = Join-Path $destinationPath $exeName
-$stage = Join-Path $destinationPath ('.TocaRecomp-' + [Guid]::NewGuid().ToString('N'))
-$response = "$stage.rsp"
-$stagedExe = "$stage.exe"
-$options = @('/nologo', '/optimize+', '/target:exe', '/platform:x64', "/out:`"$stagedExe`"")
-foreach ($resource in $resources.GetEnumerator()) {
-    $options += "/resource:`"$($resource.Value)`",$($resource.Key),private"
-}
-$options += '"' + (Join-Path $PSScriptRoot 'TocaRecomp.cs') + '"'
+$stage = [IO.Directory]::CreateDirectory((Join-Path $destinationPath ('.TocaRecomp-' + [Guid]::NewGuid().ToString('N')))).FullName
+$response = Join-Path $stage 'compiler.rsp'
+$stagedExe = Join-Path $stage $exeName
+$backendInfo = Join-Path $stage 'WindowsBackend.json'
 try {
+    function Get-BackendKey([string[]]$Names) {
+        $parts = @($sources.SetupRevision, $sources.Backend.SHA256, $sources.Chd.SHA256)
+        $parts += @($Names | ForEach-Object { (Get-FileHash -LiteralPath $resources["support/patches/$_"]).Hash })
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($parts -join "`n"))
+            [BitConverter]::ToString($hash).Replace('-', '').Substring(0, 12).ToLowerInvariant()
+        } finally {
+            $sha.Dispose()
+        }
+    }
+    $info = [ordered]@{
+        archive = $sources.GameArchive
+        prefix = $sources.GamePrefix
+        reference_serial = $sources.ReferenceSerial
+        reference_elf = $sources.ReferenceElf
+        reference_layout = $sources.ReferenceLayout
+        reference_key = Get-BackendKey ($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches)
+        generic_key = Get-BackendKey ($sources.Patches + $sources.SetupPatches)
+    }
+    [IO.File]::WriteAllText($backendInfo, ($info | ConvertTo-Json))
+    $resources['support/WindowsBackend.json'] = $backendInfo
+
+    $options = @('/nologo', '/optimize+', '/target:exe', '/platform:x64', "/out:`"$stagedExe`"")
+    foreach ($resource in $resources.GetEnumerator()) {
+        $options += "/resource:`"$($resource.Value)`",$($resource.Key),private"
+    }
+    $options += '"' + (Join-Path $PSScriptRoot 'TocaRecomp.cs') + '"'
     [IO.File]::WriteAllLines($response, [string[]]$options, [Text.Encoding]::UTF8)
     & $compiler "@$response"
     if ($LASTEXITCODE -ne 0) { throw "Could not build the Windows launcher (exit code $LASTEXITCODE)." }
@@ -78,6 +102,8 @@ try {
 } finally {
     [IO.File]::Delete($response)
     [IO.File]::Delete($stagedExe)
+    [IO.File]::Delete($backendInfo)
+    [IO.Directory]::Delete($stage)
 }
 $profile = Join-Path $destinationPath 'recomplauncher.json'
 Copy-Item -LiteralPath (Join-Path $root 'recomplauncher.json') -Destination $profile -Force
