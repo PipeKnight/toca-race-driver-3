@@ -1,0 +1,161 @@
+"""Prepare the pinned Windows toolchain and native TOCA build."""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+
+SUPPORT = Path(__file__).resolve().parent
+
+
+def verify_archive(path, spec):
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest != spec["SHA256"].lower():
+        raise OSError(f"{spec['File']} does not match the pinned SHA-256.")
+
+
+def verified_tool_archive(setup, stage, spec):
+    for folder in (setup / "downloads", setup / "tools" / "downloads"):
+        source = folder / spec["File"]
+        if source.is_file():
+            verify_archive(source, spec)
+            return source
+    target = stage / spec["File"]
+    request = urllib.request.Request(spec["Url"], headers={"User-Agent": "TOCA-Recomp"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, target.open("wb") as stream:
+                shutil.copyfileobj(response, stream, length=1024 * 1024)
+            break
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2)
+    verify_archive(target, spec)
+    return target
+
+
+def install_tools(setup):
+    tools = json.loads((SUPPORT / "WindowsTools.json").read_text(encoding="utf-8"))
+    tools.pop("python")  # The entry point extracts the bundled Python before invoking this script.
+    root = setup / "tools"
+    for name, spec in tools.items():
+        target = root / name
+        probe = target / spec["Probe"]
+        marker = target / ".installed"
+        applets = spec.get("Applets", [])
+        stamp = spec["SHA256"] + (" " + ",".join(applets) if applets else "")
+        if marker.is_file() and probe.is_file() and marker.read_text(encoding="ascii").strip() == stamp:
+            continue
+        print(f"Preparing {name}", flush=True)
+        with tempfile.TemporaryDirectory(prefix=".tool-", dir=root) as temporary:
+            stage = Path(temporary)
+            archive = verified_tool_archive(setup, stage, spec)
+            unpacked = stage / "unpacked"
+            if applets:
+                unpacked.mkdir()
+                for file in ("busybox", *applets):
+                    shutil.copyfile(archive, unpacked / f"{file}.exe")
+            else:
+                with zipfile.ZipFile(archive) as source:
+                    source.extractall(unpacked)
+                if spec.get("Top"):
+                    unpacked /= spec["Top"]
+                if name == "mingit":
+                    shutil.copyfile(unpacked / "usr/bin/sh.exe", unpacked / spec["Probe"])
+            if not (unpacked / spec["Probe"]).is_file():
+                raise OSError(f"{spec['File']} is missing {spec['Probe']}.")
+            (unpacked / marker.name).write_text(stamp, encoding="ascii")
+            backup = stage / "previous"
+            if target.exists():
+                target.rename(backup)
+            try:
+                unpacked.rename(target)
+            except OSError:
+                if backup.exists():
+                    backup.rename(target)
+                raise
+
+
+def prepare_backend(setup, backend, config, reference):
+    if backend.is_dir():
+        return
+    source = config["backend_source"]
+    chd = config["chd_source"]
+    archive = SUPPORT / "sources" / source["File"]
+    chd_archive = SUPPORT / "sources" / chd["File"]
+    verify_archive(archive, source)
+    verify_archive(chd_archive, chd)
+    with tempfile.TemporaryDirectory(prefix=".sources-", dir=setup) as temporary:
+        stage = Path(temporary)
+        with zipfile.ZipFile(archive) as zip_source:
+            zip_source.extractall(stage)
+        backend_source = stage / source["Directory"]
+        with tarfile.open(chd_archive) as tar_source:
+            tar_source.extractall(backend_source, filter="data")
+        for name in config["dependency_archives"]:
+            seed = setup / "downloads" / name
+            if seed.is_file():
+                downloads = backend_source / "downloads"
+                downloads.mkdir(exist_ok=True)
+                shutil.copyfile(seed, downloads / name)
+
+        patches = config["common_patches"] + (config["reference_patches"] if reference else []) + config["setup_patches"]
+        env = {key: value for key, value in os.environ.items()
+               if key.upper() not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES")}
+        env["GIT_CEILING_DIRECTORIES"] = str(stage)
+        git = setup / "tools/mingit/cmd/git.exe"
+        for patch in patches:
+            subprocess.run([git, "apply", "--no-index", SUPPORT / "patches" / patch],
+                           cwd=backend_source, env=env, check=True)
+        backend_source.rename(backend)
+
+
+def repair_cmake(tools):
+    if not any(bracket in str(tools) for bracket in "[]"):
+        return
+    # CMake interprets brackets in its module path as glob metacharacters.
+    path = tools / "cmake/share/cmake-4.4/Modules/CMakeCompilerIdDetection.cmake"
+    content = path.read_text(encoding="utf-8")
+    old = "${CMAKE_ROOT}/Modules/Compiler/*-"
+    new = "${compiler_module_root}/Compiler/*-"
+    if new in content:
+        return
+    declaration = "function(compiler_id_detection outvar lang)"
+    if old not in content or declaration not in content:
+        raise OSError("The pinned CMake compiler detection module is unexpected.")
+    escape = r'    string(REGEX REPLACE "([][])" "[\\1]" compiler_module_root "${CMAKE_ROOT}/Modules")'
+    staged = path.with_suffix(".toca")
+    staged.write_text(content.replace(old, new).replace(declaration, f"{declaration}\n{escape}"), encoding="utf-8")
+    staged.replace(path)
+
+
+def build(setup, backend, disc, game, config, reader_only=False):
+    tools = setup / "tools"
+    temp = setup / "temp"
+    temp.mkdir(exist_ok=True)
+    repair_cmake(tools)
+    allowed = {"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERNAME", "USERPROFILE",
+               "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+               "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432", "ALLUSERSPROFILE",
+               "PUBLIC", "HOMEDRIVE", "HOMEPATH", "OS", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+               "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION", "COMPUTERNAME", "DRIVERDATA"}
+    env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+    path = ("llvm-mingw/bin", "cmake/bin", "ninja", "python", "mingit/cmd", "mingit/usr/bin", "busybox")
+    env.update(PATH=os.pathsep.join([*(str(tools / part) for part in path), str(Path(os.environ["SystemRoot"]) / "System32")]),
+               TEMP=str(temp), TMP=str(temp), MSYSTEM="MINGW64",
+               CC=(tools / "llvm-mingw/bin/clang.exe").as_posix(), CXX=(tools / "llvm-mingw/bin/clang++.exe").as_posix(),
+               PS2_JOBS=str(min(8, os.cpu_count() or 1)), PS2_PORT_DIRECT_ISO="1",
+               PS2_LIBCHDR_DIR=(backend / config["chd_source"]["Directory"]).as_posix(),
+               PS2_PORT_DVD_READER_ONLY="1" if reader_only else "0")
+    command = [tools / "mingit/usr/bin/bash.exe", "scripts/port.sh", game, disc.as_posix(), "--native-only", "--no-explore"]
+    return subprocess.run(command, cwd=backend, env=env, check=False).returncode

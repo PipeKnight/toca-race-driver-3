@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -18,7 +19,7 @@ using System.Text;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.1";
+    internal const string Version = "1.0.2";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -148,23 +149,15 @@ internal static class TocaRecomp
             throw new ArgumentException("DTM mod directory does not exist: " + dtmMod);
 
         string python = Path.Combine(setup, "tools", "python", "python.exe");
-        if (direct && !File.Exists(python)) throw new IOException("Run --prepare before using --direct.");
+        if (!File.Exists(python))
+        {
+            if (direct) throw new IOException("Run --prepare before using --direct.");
+            InstallPython(setup, setupOnly);
+        }
         string support = PrepareSupport(data, direct);
-        var command = new List<string>();
-        string powershellHome = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0");
-        string program;
-        if (direct)
-        {
-            program = python;
-            command.AddRange(new[] { "-B", "-I", Path.Combine(support, "Run-PreparedWindows.py") });
-        }
-        else
-        {
-            program = Path.Combine(powershellHome, "powershell.exe");
-            command.AddRange(new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                "-File", Path.Combine(support, "Launch-Windows.ps1") });
-        }
+        var command = new List<string> { "-B", "-I", "-X", "utf8", Path.Combine(support, "Run-PreparedWindows.py") };
         command.AddRange(new[] { "-Disc", disc, "-DataDirectory", data, "-SetupDirectory", setup });
+        if (direct) command.Add("-Direct");
         if (setupOnly) command.Add("-SetupOnly");
         if (inspectDisc) command.Add("-InspectDisc");
         if (noSave) command.Add("-NoSave");
@@ -189,14 +182,41 @@ internal static class TocaRecomp
             command.Add(frameLimit.ToString(CultureInfo.InvariantCulture));
         }
 
-        var startInfo = new ProcessStartInfo(program, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
-        if (!direct) startInfo.EnvironmentVariables["PSModulePath"] = Path.Combine(powershellHome, "Modules");
+        var startInfo = new ProcessStartInfo(python, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
         if (renderScale != null) startInfo.EnvironmentVariables["PS2_SCALE"] = renderScale;
-        using (var discHandle = direct && File.Exists(disc) ? File.Open(disc, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
+        using (var discHandle = File.Exists(disc) ? File.Open(disc, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
         using (Process helper = Process.Start(startInfo))
         {
             helper.WaitForExit();
             return helper.ExitCode;
+        }
+    }
+
+    private static void InstallPython(string setup, bool reportProgress)
+    {
+        string tools = Directory.CreateDirectory(Path.Combine(setup, "tools")).FullName;
+        string target = Path.Combine(tools, "python");
+        using (File.Open(Path.Combine(tools, ".python-bootstrap.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            if (File.Exists(Path.Combine(target, "python.exe"))) return;
+            if (reportProgress) Console.WriteLine("progress 0.02 Installing the embedded Python runtime");
+            string staging = Path.Combine(tools, ".python-" + Guid.NewGuid().ToString("N"));
+            string backup = staging + ".previous";
+            try
+            {
+                using (Stream resource = typeof(TocaRecomp).Assembly.GetManifestResourceStream("bootstrap/python.zip"))
+                using (var archive = new ZipArchive(resource, ZipArchiveMode.Read))
+                    archive.ExtractToDirectory(staging);
+                if (!File.Exists(Path.Combine(staging, "python.exe"))) throw new IOException("The embedded Python runtime is incomplete.");
+                if (Directory.Exists(target)) Directory.Move(target, backup);
+                try { Directory.Move(staging, target); }
+                catch (IOException)
+                {
+                    if (Directory.Exists(backup)) Directory.Move(backup, target);
+                    throw;
+                }
+            }
+            finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
         }
     }
 

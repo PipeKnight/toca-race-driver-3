@@ -39,6 +39,17 @@ jobs:
             }
           }
 
+      - name: Fetch and verify the embedded Windows Python runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $python = (Get-Content scripts/WindowsTools.json -Raw | ConvertFrom-Json).python
+          $archive = Join-Path build/ci $python.File
+          Invoke-WebRequest $python.Url -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne $python.SHA256) {
+            throw 'Unexpected checksum for the Windows Python runtime.'
+          }
+
       - name: Build and verify the Windows EXE and catalog ZIP
         if: runner.os == 'Windows'
         shell: pwsh
@@ -114,3 +125,23 @@ jobs:
           if ((Get-FileHash "$env:APPDIR/recomplauncher.json").Hash -ne (Get-FileHash 'recomplauncher.json').Hash) {
             throw 'The packaged profile differs from the source profile.'
           }
+
+  attest-windows:
+    if: github.event_name == 'workflow_dispatch'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-release-candidate
+          path: candidate
+      - name: Attest the verified portable EXE and Easy Setup ZIP
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            candidate/TocaRecomp-Windows-x64.exe
+            candidate/TocaRecomp-v*-Windows-x64.zip

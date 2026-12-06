@@ -10,6 +10,7 @@ $root = Split-Path -Parent $PSScriptRoot
 if (!$Destination) { $Destination = Join-Path $root 'build\windows-preview-x64' }
 if (!$ArchiveCache) { $ArchiveCache = Join-Path $root '.tools\downloads' }
 $sources = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'WindowsPreviewSources.psd1')
+$tools = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'WindowsTools.json') -Raw | ConvertFrom-Json
 $compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'The Windows .NET Framework C# compiler is unavailable.' }
 
@@ -18,7 +19,7 @@ $cachePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPS
 [void][IO.Directory]::CreateDirectory($cachePath)
 $resources = [ordered]@{}
 
-foreach ($source in $sources.Backend, $sources.Chd) {
+foreach ($source in $sources.Backend, $sources.Chd, $tools.python) {
     $archive = Join-Path $cachePath $source.File
     if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
         $download = "$archive.$([Guid]::NewGuid().ToString('N')).part"
@@ -35,10 +36,11 @@ foreach ($source in $sources.Backend, $sources.Chd) {
     if ((Get-FileHash -LiteralPath $archive).Hash -ne $source.SHA256) {
         throw "Cached source checksum mismatch for $($source.File)."
     }
-    $resources["support/sources/$($source.File)"] = $archive
+    $name = if ($source.File -eq $tools.python.File) { 'bootstrap/python.zip' } else { "support/sources/$($source.File)" }
+    $resources[$name] = $archive
 }
 
-foreach ($name in 'Launch-Windows.ps1', 'Play-RecompiledToca.ps1', 'WindowsPreviewSources.psd1', 'Inspect-GameDisc.py', 'Run-PreparedWindows.py') {
+foreach ($name in 'Inspect-GameDisc.py', 'Run-PreparedWindows.py', 'PrepareWindows.py', 'WindowsTools.json') {
     $resources["support/$name"] = Join-Path $PSScriptRoot $name
 }
 $resources['support/recomplauncher.json'] = Join-Path $root 'recomplauncher.json'
@@ -74,11 +76,17 @@ try {
         reference_layout = $sources.ReferenceLayout
         reference_key = Get-BackendKey ($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches)
         generic_key = Get-BackendKey ($sources.Patches + $sources.SetupPatches)
+        backend_source = $sources.Backend
+        chd_source = $sources.Chd
+        common_patches = @($sources.Patches)
+        reference_patches = @($sources.ReferencePatches)
+        setup_patches = @($sources.SetupPatches)
+        dependency_archives = @($sources.DependencyArchives)
     }
-    [IO.File]::WriteAllText($backendInfo, ($info | ConvertTo-Json))
+    [IO.File]::WriteAllText($backendInfo, ($info | ConvertTo-Json -Depth 4))
     $resources['support/WindowsBackend.json'] = $backendInfo
 
-    $options = @('/nologo', '/optimize+', '/target:exe', '/platform:x64', "/out:`"$stagedExe`"")
+    $options = @('/nologo', '/optimize+', '/target:exe', '/platform:x64', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll', "/out:`"$stagedExe`"")
     foreach ($resource in $resources.GetEnumerator()) {
         $options += "/resource:`"$($resource.Value)`",$($resource.Key),private"
     }

@@ -56,6 +56,15 @@ Use a Vulkan-capable desktop for hardware rendering. Verify a clean Linux deskto
 
 The RecompLauncher packaging workflow runs on pull requests and can also be started in GitHub Actions. Its Windows and Linux jobs validate the profile and disc detector and build the portable EXE or Linux tarball, respectively. Gameplay checks use the owner's copies and are run locally.
 
+For Windows release candidates, use the manually dispatched workflow. After both packaging jobs pass, its attestation job signs build provenance for the exact portable EXE and Easy Setup ZIP. Verify the downloaded files before testing or publishing them.
+
+```powershell
+gh attestation verify .\TocaRecomp-Windows-x64.exe --repo PipeKnight/toca-race-driver-3
+gh attestation verify .\TocaRecomp-v1.0.2-Windows-x64.zip --repo PipeKnight/toca-race-driver-3
+```
+
+The Windows entry point unpacks the pinned Python runtime locally on first use. The Python setup helper validates toolchain downloads, prepares the native runner from the player's disc, and reuses an existing compatible setup. Both setup and play run under the machine's existing PowerShell policy without starting PowerShell. A clean Windows Sandbox check should cover setup, subsequent direct launch, and the same portable data directory. Attestation establishes build provenance. Windows publisher signing is a separate step.
+
 The Windows candidate built 224 game units from `SLUS-21182` v1.02 and booted both ISO and DVD CHD for 600 guest frames on an RTX 4070 using Direct3D 12. Existing Sprintcar profile input reached frame 3,120. It read 341 card pages and wrote none. The memory card copy kept its original contents.
 
 The profile passed the RecompLauncher JSON schema. The Linux tarball and AppImage both included byte-for-byte copies of the profile at their roots. In Ubuntu 24.04 under WSLg, the unpacked candidate prepared successfully with `APPIMAGE` unset. Both the ISO and the DVD CHD ran for 180 guest frames with Vulkan software rendering. Switching disc format reused the prepared build. The launcher wrote `keys.ini` under the selected data folder and kept the install tree unchanged. The standalone Windows launcher also booted for 180 guest frames from a full extraction of the reference ISO.
