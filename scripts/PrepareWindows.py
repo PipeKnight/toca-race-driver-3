@@ -7,8 +7,6 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-import time
-import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -30,16 +28,12 @@ def verified_tool_archive(setup, stage, spec):
             verify_archive(source, spec)
             return source
     target = stage / spec["File"]
-    request = urllib.request.Request(spec["Url"], headers={"User-Agent": "TOCA-Recomp"})
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response, target.open("wb") as stream:
-                shutil.copyfileobj(response, stream, length=1024 * 1024)
-            break
-        except OSError:
-            if attempt == 2:
-                raise
-            time.sleep(2)
+    # Windows curl uses Schannel and the OS certificate store, including trust in a fresh Sandbox.
+    curl = Path(os.environ["SystemRoot"]) / "System32/curl.exe"
+    subprocess.run([curl, "--disable", "--fail", "--location", "--silent", "--show-error",
+                    "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30",
+                    "--speed-limit", "1024", "--speed-time", "45", "--retry", "2",
+                    "--output", target, spec["Url"]], check=True)
     verify_archive(target, spec)
     return target
 

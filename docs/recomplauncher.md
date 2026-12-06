@@ -63,7 +63,7 @@ gh attestation verify .\TocaRecomp-Windows-x64.exe --repo PipeKnight/toca-race-d
 gh attestation verify .\TocaRecomp-v1.0.2-Windows-x64.zip --repo PipeKnight/toca-race-driver-3
 ```
 
-The Windows entry point unpacks the pinned Python runtime locally on first use. The Python setup helper validates toolchain downloads, prepares the native runner from the player's disc, and reuses an existing compatible setup. Both setup and play run under the machine's existing PowerShell policy without starting PowerShell. A clean Windows Sandbox check should cover setup, subsequent direct launch, and the same portable data directory. Attestation establishes build provenance. Windows publisher signing is a separate step.
+The Windows entry point unpacks the pinned Python runtime locally on first use. The Python setup helper uses the Windows TLS stack for dependency downloads, validates their SHA-256 digests, prepares the native runner from the player's disc, and reuses an existing compatible setup. Both setup and play run under the machine's existing PowerShell policy without starting PowerShell. A clean Windows Sandbox check should cover setup, subsequent direct launch, and the same portable data directory. Attestation establishes build provenance. Windows publisher signing is a separate step.
 
 The Windows candidate built 224 game units from `SLUS-21182` v1.02 and booted both ISO and DVD CHD for 600 guest frames on an RTX 4070 using Direct3D 12. Existing Sprintcar profile input reached frame 3,120. It read 341 card pages and wrote none. The memory card copy kept its original contents.
 
