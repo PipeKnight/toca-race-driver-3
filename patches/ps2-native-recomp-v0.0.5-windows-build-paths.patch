@@ -44,6 +44,21 @@ diff --git a/scripts/fetch_wgpu.sh b/scripts/fetch_wgpu.sh
  target="$here/third_party/wgpu-native"
  os=$(uname -s | sed "s/Darwin/macos/;s/Linux/linux/;s/MINGW.*/windows/;s/MSYS.*/windows/")
  arch=$(uname -m | sed "s/arm64/aarch64/")
+@@ -31,6 +31,13 @@
+ fetch_download wgpu-native "$target" wgpu.zip "$url" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/wgpu.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/wgpu.zip"; echo "wgpu-native: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+-if command -v unzip > /dev/null; then unzip -o -q "$target/wgpu.zip" -d "$target"; else (cd "$target" && tar -xf wgpu.zip); fi
++if command -v unzip > /dev/null; then
++  unzip -o -q "$target/wgpu.zip" -d "$target"
++elif [ "$os" = windows ]; then
++  # Some Windows destinations reject the modification times stored in the ZIP.
++  (cd "$target" && tar -xmf wgpu.zip)
++else
++  (cd "$target" && tar -xf wgpu.zip)
++fi
+ rm "$target/wgpu.zip"
+ echo "wgpu-native $version in $target"
 diff --git a/scripts/fetch_sdl2.sh b/scripts/fetch_sdl2.sh
 --- a/scripts/fetch_sdl2.sh
 +++ b/scripts/fetch_sdl2.sh
