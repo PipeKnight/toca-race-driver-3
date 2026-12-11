@@ -28,6 +28,7 @@
         'ps2-native-recomp-v0.0.5-windows-build-paths.patch'
     )
     ReferencePatches = @(
+        'ps2-native-recomp-v0.0.5-toca-intro-ee-entry.patch'
         'ps2-native-recomp-v0.0.5-road-america.patch'
         'ps2-native-recomp-v0.0.5-dtm-mod.patch'
         'ps2-native-recomp-v0.0.5-a1-ring.patch'
