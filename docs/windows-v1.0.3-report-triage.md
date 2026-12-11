@@ -10,7 +10,7 @@ The [Windows build patch](../patches/ps2-native-recomp-v0.0.5-windows-build-path
 
 Both commands returned 0 on the test PC with Windows `bsdtar` 3.8.8 and the exact pinned SDL2 ZIP. `-xf` restored the archived timestamp of `test/testrendertarget.c`. `-xmf` kept the extraction timestamp and produced the expected header, import library and DLL. The player's timestamp rejection was not reproduced on this filesystem.
 
-The candidate Easy Setup ZIP (`2df02b99de6c1ac61d4cc9fc3ead51ba0a9e82180126cde6f4e1333bb9d20dab`) passed its manifest `prepare` command against an empty Windows player cache in a path containing spaces and brackets. The installer used its Windows tar fallback, installed SDL2 and built the native runner. Two launches through the manifest `start` command reached the five-frame limit and reused the prepared runner. This check used a synthetic PAL disc (`SLES-53087`) and dummy video and audio. Retail game startup and race performance still need a separate check.
+The candidate Easy Setup ZIP (`2df02b99de6c1ac61d4cc9fc3ead51ba0a9e82180126cde6f4e1333bb9d20dab`) passed its manifest `prepare` command against an empty Windows player cache in a path containing spaces and brackets. The installer used its Windows tar fallback, installed SDL2 and built the native runner. Two launches through the manifest `start` command reached the five-frame limit and reused the prepared runner. This check used a synthetic PAL disc (`SLES-53087`) and dummy video and audio. The retail-disc check below uses the same package.
 
 ## Low FPS in the tutorial race
 
@@ -19,3 +19,22 @@ Report #197276 used v1.0.3, the North American `SLUS-21182` disc, a Ryzen 5 5600
 1. Compare a cold tutorial run, a repeat in the same process, a restart with the existing translation and shader caches, and a known-smooth race. Use the same build, disc, profile snapshot, backend and internal resolution. Record the slowdown's location and duration, along with median and tail frame times.
 2. Correlate slow frames with game-code translation, pipeline creation, asset reads, decode and texture uploads. A faster repeat alone cannot identify which cache mattered.
 3. If the pause at `0x00240228` reproduces, test including that entry in the local build for the affected disc revision. Any sustained slowdown needs its own profile before changing renderer startup.
+
+## Retail Easy Setup and World Tour introduction
+
+On Windows 11 25H2 build 26220.9606, the same ZIP prepared the retail North American disc (`SLUS-21182` v1.02) in a new player directory with an empty setup cache. The build downloaded the pinned dependencies, unpacked SDL2 2.32.10, translated 224 units, linked the runner and reported `Ready to play`. Both manifest launches reused that runner and entered the Oschersleben World Tour introduction. The retail disc's executable identity matched the player's log.
+
+The frame trace measures guest frames on a Core i7-12700 and RTX 4070, with Direct3D 12, 1× internal resolution, the normal windowed renderer and the same scripted controller input on each launch. Each run started without a memory card. The first launch began with an empty runtime cache. The repeat ran in a new process and reused the cache. The control changed only `PS2_VU_LIVE` to a new empty directory and kept the prepared build and the usual EE cache path.
+
+| Guest frames | Runtime cache | Mean FPS | P95 frame interval | Worst frame | VU1 interpreter calls |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2700–2876 | First launch | 19.15 | 55.73 ms | 73.07 ms | 2,006,993 |
+| 2700–2876 | Repeat | 57.35 | 16.83 ms | 87.51 ms | 0 |
+| 2700–2876 | Empty VU1 only | 12.59 | 107.47 ms | 176.26 ms | 1,911,474 |
+| 3200–3599 | First launch | 59.42 | 16.84 ms | 16.87 ms | 0 |
+| 3200–3599 | Repeat | 59.95 | 16.72 ms | 16.74 ms | 0 |
+| 3200–3599 | Empty VU1 only | 59.42 | 16.84 ms | 17.14 ms | 0 |
+
+At race entry, the first launch ran 24 new VU1 programs through the interpreter while the background compiler built them. The 8.9-second build finished at the end of the slow interval. The repeat loaded 46 compiled programs at startup and logged zero interpreter calls in that interval. Redirecting only the VU1 cache reproduced the slowdown. The compiler took 13.6 seconds for its first batch in that control. Each launch compiled the nine renderer shaders before entering the race. Frames 3200–8400 averaged 59.89 FPS on the first launch and 60.00 FPS on the repeat. That longer sample includes time after the scripted driver stopped moving. These runs cover entry and race pacing at 1×, with the full race and higher scales outside the measured scope.
+
+The repeat still had two brief race-entry frames over 50 ms. The first launch also had a 237.90 ms rendering wait near frame 3037 and a 6.33-second startup pause at frame 541. The separate EE translation at `0x00240228` in the player's report did not occur in these runs. Evaluate local VU1 warm-up during setup as a way to remove the first-race slowdown, and profile the remaining isolated stalls with their own traces.
