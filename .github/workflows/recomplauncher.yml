@@ -57,6 +57,15 @@ jobs:
           Expand-Archive -LiteralPath 'build/ci/ps2-native-recomp-v0.0.5.zip' -DestinationPath build/ci/controller-patch-test
           $parent = (Resolve-Path 'build/ci/controller-patch-test').Path
           $source = Join-Path $parent 'ps2-native-recomp-0.0.5'
+          if ($env:RUNNER_OS -eq 'Linux') {
+            # Match the source normalization in AppRun before applying LF patches.
+            $paths = @('runtime/src/system.cpp', 'runtime/src/quick_keys.inc', 'runtime/include/ps2/system.hpp', 'host/window.cpp', 'host/pad_test.cpp')
+            foreach ($path in $paths) {
+              $file = Join-Path $source $path
+              $text = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
+              [IO.File]::WriteAllText($file, $text, [Text.UTF8Encoding]::new($false))
+            }
+          }
           $env:GIT_CEILING_DIRECTORIES = $parent
           foreach ($name in 'ps2-native-recomp-pad-pressure.patch', 'ps2-native-recomp-racing-triggers.patch') {
             $patch = (Resolve-Path "patches/$name").Path
