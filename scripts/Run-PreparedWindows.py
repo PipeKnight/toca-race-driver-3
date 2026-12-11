@@ -8,6 +8,7 @@ import runpy
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 from contextlib import closing
 from pathlib import Path
@@ -27,6 +28,59 @@ def read_identity(disc, backend, config):
     image = Image(str(disc))
     with closing(image.file):
         return inspect(image, serials, config['archive'])
+
+
+def warm_intro_vu(disc, compiler, runner, cache, report_progress):
+    vu = cache / 'vu'
+    marker = vu / '.intro-vu1-v1'
+    libraries = {path.name for path in vu.glob('????????-*.dll') if path.is_file()}
+    try:
+        if marker.is_file():
+            previous = set(marker.read_text(encoding='ascii').split())
+            if previous and previous <= libraries:
+                return
+
+        if report_progress:
+            print('progress 0.90 Preparing the introductory race', flush=True)
+        cache.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='intro-', dir=cache) as stage:
+            work = Path(stage)
+            built = work / 'vu'
+            # Keep diagnostics and player-specific rendering and input overrides out of this run.
+            env = {key: value for key, value in os.environ.items()
+                   if not key.upper().startswith(('PS2_', 'SDL_')) or key.upper() == 'PS2_DVD_READER'}
+            env.update(PS2_VU_CXX=str(compiler), PS2_VU_LIVE=str(built),
+                       PS2_VU_LIVE_DRAIN='1', PS2_TOCA_EFU_TIMING='1',
+                       TEMP=str(work), TMP=str(work))
+            # The stock NTSC intro starts on the last lap, with the player already on track.
+            command = [str(runner), '--disc', str(disc), '--game-dir', stage,
+                       '--no-record', '--frames', '4100',
+                       '--press', '300:start:15', '--press', '600:start:15',
+                       '--press', '900:start:15', '--press', '1200:start:15',
+                       '--axis', '1440:lx:255:18', '--press', '1590:cross:20',
+                       '--press', '1750:cross:12', '--axis', '1920:lx:0:12',
+                       '--press', '2070:cross:12', '--press', '2320:cross:12',
+                       '--press', '2560:cross:12', '--press', '2800:cross:12',
+                       '--press', '3060:cross:12', '--press', '3240:cross:360',
+                       '--axis', '3370:lx:104:25', '--axis', '3470:lx:151:25']
+            log = cache / 'intro-vu1.log'
+            with log.open('wb') as output:
+                subprocess.run(command, cwd=work, env=env, stdout=output,
+                               stderr=subprocess.STDOUT, timeout=180, check=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+            compiled = sorted(built.glob('????????-*.dll'))
+            if not compiled or 'stopped after 4100 frames' not in log.read_text(encoding='utf-8', errors='replace'):
+                raise OSError('The warm-up did not reach the race and produce a VU1 cache.')
+
+            vu.mkdir(exist_ok=True)
+            for library in compiled:
+                library.replace(vu / library.name)
+            committed = work / marker.name
+            committed.write_text(''.join(f'{library.name}\n' for library in compiled), encoding='ascii')
+            committed.replace(marker)
+    except (OSError, UnicodeError, subprocess.SubprocessError) as error:
+        print(f'Introductory race warm-up could not finish. Live compilation remains available. {error}',
+              file=sys.stderr)
 
 
 def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
@@ -125,7 +179,8 @@ def main():
             compiler = setup / 'tools' / 'llvm-mingw' / 'bin' / 'clang++.exe'
             sdl = directory / 'SDL2.dll'
             marker = directory / '.toca-ready'
-            if not all(path.is_file() for path in (runner, sdl, marker, compiler)):
+            needs_build = not all(path.is_file() for path in (runner, sdl, marker, compiler))
+            if needs_build:
                 if args.Direct:
                     raise OSError(PREPARE_FIRST)
                 prepare['install_tools'](setup)
@@ -141,11 +196,14 @@ def main():
                     raise OSError('The build did not produce the Windows runner and its SDL dependency.')
                 marker.write_text(game, encoding='ascii')
 
+            cache = args.DataDirectory / 'cache' / 'runtime' / key / game
+            if reference and not args.Direct and (args.SetupOnly or needs_build):
+                warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
+
         if args.SetupOnly:
             print('progress 1 Ready to play')
             return 0
 
-        cache = args.DataDirectory / 'cache' / 'runtime' / key / game
         return start_runner(args, disc, compiler, runner, cache, identity['serial'], identity['video'] == 'PAL', reference)
     except (OSError, ImportError, subprocess.SubprocessError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(3, f'Windows launch failed. {error}\n')
