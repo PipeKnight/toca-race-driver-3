@@ -51,6 +51,19 @@ jobs:
             throw 'Unexpected checksum for the Windows Python runtime.'
           }
 
+      - name: Apply controller patches to fresh upstream source
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath 'build/ci/ps2-native-recomp-v0.0.5.zip' -DestinationPath build/ci/controller-patch-test
+          $parent = (Resolve-Path 'build/ci/controller-patch-test').Path
+          $source = Join-Path $parent 'ps2-native-recomp-0.0.5'
+          $env:GIT_CEILING_DIRECTORIES = $parent
+          foreach ($name in 'ps2-native-recomp-pad-pressure.patch', 'ps2-native-recomp-racing-triggers.patch') {
+            $patch = (Resolve-Path "patches/$name").Path
+            git -C $source apply --no-index $patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
       - name: Build and verify the Windows EXE and catalog ZIP
         if: runner.os == 'Windows'
         shell: pwsh
