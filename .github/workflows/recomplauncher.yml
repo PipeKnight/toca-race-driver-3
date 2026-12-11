@@ -7,6 +7,7 @@ permissions:
 jobs:
   package:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
@@ -120,9 +121,11 @@ jobs:
             }
             foreach ($tool in 'appimagetool', 'runtime-x86_64') {
               $path = "build/ci/$tool"
-              Invoke-WebRequest $tools[$tool][0] -OutFile $path
-              if ((Get-FileHash -LiteralPath $path).Hash -ne $tools[$tool][1]) {
-                throw "Unexpected checksum for $tool."
+              curl --fail --location --retry 3 --output $path $tools[$tool][0]
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              $actual = (Get-FileHash -LiteralPath $path).Hash
+              if ($actual -ne $tools[$tool][1]) {
+                throw "Unexpected checksum for ${tool}: $actual"
               }
               $pack += $path
             }
