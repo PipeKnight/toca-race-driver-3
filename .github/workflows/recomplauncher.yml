@@ -116,7 +116,7 @@ jobs:
           $pack = @('scripts/Package-LinuxPreview.sh', 'build/ci/AppDir', 'build/ci/linux')
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             $tools = @{
-              'appimagetool' = @('https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage', '617AA77314D57C8B8E4FAE9C3F0B35AF7B30D5529CB69E98F64F92510ED98A46')
+              'appimagetool' = @('https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage', 'E8C1169C4AF66C3184D7EE110713D4BE04BEFE671FA358E2C1591EE840553B03')
               'runtime-x86_64' = @('https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64', 'E4A2807BF3306672F2F91F481E347D8D5D24E786130123CFFE36A3D0D282D87E')
             }
             foreach ($tool in 'appimagetool', 'runtime-x86_64') {
