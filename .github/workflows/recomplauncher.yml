@@ -99,12 +99,37 @@ jobs:
         if: runner.os == 'Linux'
         shell: pwsh
         run: |
-          & ./scripts/New-LinuxAppDir.ps1 -Destination build/ci/AppDir -ArchiveCache build/ci -Version '0.0.0-ci'
+          $version = '0.0.0-ci'
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $launcher = Get-Content -LiteralPath 'scripts/TocaRecomp.cs' -Raw
+            if ($launcher -notmatch 'internal const string Version = "([0-9]+\.[0-9]+\.[0-9]+)";') {
+              throw 'The launcher version is missing.'
+            }
+            $version = $Matches[1]
+          }
+          & ./scripts/New-LinuxAppDir.ps1 -Destination build/ci/AppDir -ArchiveCache build/ci -Version $version
           foreach ($script in 'AppRun', 'support/LinuxPortableTools.sh', 'support/LinuxCompiler.sh') {
             bash -n "build/ci/AppDir/$script"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          bash scripts/Package-LinuxPreview.sh build/ci/AppDir build/ci/linux
+          $pack = @('scripts/Package-LinuxPreview.sh', 'build/ci/AppDir', 'build/ci/linux')
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $tools = @{
+              'appimagetool' = @('https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage', '617AA77314D57C8B8E4FAE9C3F0B35AF7B30D5529CB69E98F64F92510ED98A46')
+              'runtime-x86_64' = @('https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64', 'E4A2807BF3306672F2F91F481E347D8D5D24E786130123CFFE36A3D0D282D87E')
+            }
+            foreach ($tool in 'appimagetool', 'runtime-x86_64') {
+              $path = "build/ci/$tool"
+              Invoke-WebRequest $tools[$tool][0] -OutFile $path
+              if ((Get-FileHash -LiteralPath $path).Hash -ne $tools[$tool][1]) {
+                throw "Unexpected checksum for $tool."
+              }
+              $pack += $path
+            }
+            chmod +x build/ci/appimagetool
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          bash @pack
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Push-Location build/ci/linux
           try {
@@ -125,6 +150,33 @@ jobs:
           if ((Get-FileHash "$env:APPDIR/recomplauncher.json").Hash -ne (Get-FileHash 'recomplauncher.json').Hash) {
             throw 'The packaged profile differs from the source profile.'
           }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            $image = Get-Item -Path 'build/ci/linux/*.AppImage'
+            Push-Location build/ci/linux
+            try {
+              sha256sum --check "$($image.Name).sha256"
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            } finally {
+              Pop-Location
+            }
+            $env:APPDIR = $null
+            $env:APPIMAGE_EXTRACT_AND_RUN = '1'
+            & $image.FullName --version
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Upload the verified Linux release packages
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: linux-release
+          path: |
+            build/ci/linux/*.AppImage
+            build/ci/linux/*.AppImage.sha256
+            build/ci/linux/*.tar.gz
+            build/ci/linux/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
 
   attest-windows:
     if: github.event_name == 'workflow_dispatch'
