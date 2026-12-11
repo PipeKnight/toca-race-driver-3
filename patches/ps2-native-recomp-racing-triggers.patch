@@ -1,0 +1,89 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -755,6 +755,10 @@
+ }
+ 
+ void poll_port(int port) {
++    // The racing layout presents the analog triggers as pressure-sensitive face buttons.
++    static const bool racing = ps2::os::env("PS2_PAD_PROFILE") == "racing-triggers";
++    const std::uint16_t left_trigger = racing ? kSquare : kL2;
++    const std::uint16_t right_trigger = racing ? kCross : kR2;
+     static bool plugged[2] = {};
+     SDL_GameController *pad = g_pads[port];
+     if (port > 0 && plugged[port] != (pad != nullptr)) {
+@@ -793,8 +797,8 @@
+             pressed |= bit;
+             pressure = static_cast<std::uint8_t>(std::max(1, v * 255 / 32767));
+         };
+-        trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT, kL2, l2);
+-        trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, kR2, r2);
++        trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT, left_trigger, l2);
++        trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, right_trigger, r2);
+         if (lx == 0x80) lx = axis(pad, SDL_CONTROLLER_AXIS_LEFTX);
+         if (ly == 0x80) ly = axis(pad, SDL_CONTROLLER_AXIS_LEFTY);
+         if (rx == 0x80) rx = axis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
+@@ -820,12 +824,12 @@
+         std::string names;
+         for (int i = 0; i < 16; ++i)
+             if (pressed & (1u << i)) names += std::string(" ") + kNames[i];
+-        std::fprintf(stderr, "[pad] frame %llu port %d buttons %04X%s, left stick %u %u, right stick %u %u, l2 %u r2 %u\n",
++        std::fprintf(stderr, "[pad] frame %llu port %d buttons %04X%s, left stick %u %u, right stick %u %u, lt %u rt %u\n",
+                      static_cast<unsigned long long>(ps2::frames_run()), port + 1, pressed, names.empty() ? " none" : names.c_str(), lx, ly, rx, ry,
+-                     pressed & kL2 ? l2 : 0, pressed & kR2 ? r2 : 0);
+-    }
+-    ps2::set_pad_pressure(8, l2, port);
+-    ps2::set_pad_pressure(9, r2, port);
++                     pressed & left_trigger ? l2 : 0, pressed & right_trigger ? r2 : 0);
++    }
++    ps2::set_pad_pressure(racing ? 15 : 8, l2, port);
++    ps2::set_pad_pressure(racing ? 14 : 9, r2, port);
+     ps2::set_pad_buttons(pressed, port);
+     ps2::set_pad_axis(0, rx, port);
+     ps2::set_pad_axis(1, ry, port);
+--- a/host/pad_test.cpp
++++ b/host/pad_test.cpp
+@@ -27,6 +27,8 @@
+ 
+ int g_checks = 0, g_failed = 0;
+ 
++// One pass of the window's input code, then the frame boundary the emulation would reach: the host's pad state only goes on to the
++// console's ports when the emulation takes it over once per frame (latch_pads in runtime/src/system.cpp, since 2026-10-25).
+ void pump() {
+     poll_input();
+     ps2::latch_pads_now();
+@@ -201,6 +203,11 @@
+     std::printf("each button\n");
+     for (const Expect &e : kButtons) {
+         button(0, e.sdl, true);
++        // the window holds Select back for 300 ms (the quick menu is Select, then Start), then gives it to the game
++        if (e.sdl == SDL_CONTROLLER_BUTTON_BACK) {
++            SDL_Delay(320);
++            pump();
++        }
+         const auto a = poll_state(0);
+         const bool pressure_ok = e.pressure < 0 || a[9 + e.pressure] == 0xFF;
+         int others = 0;
+@@ -209,10 +216,22 @@
+         check(buttons(a) == (1u << e.bit) && pressure_ok && !others, "%-24s buttons %04X%s", e.name, buttons(a),
+               e.pressure < 0 ? "" : (std::string(", pressure ") + std::to_string(a[9 + e.pressure])).c_str());
+         button(0, e.sdl, false);
++        // a Select that was let go is still given to the game for 80 ms
++        if (e.sdl == SDL_CONTROLLER_BUTTON_BACK) {
++            SDL_Delay(120);
++            pump();
++        }
+         check(buttons(poll_state(0)) == 0, "%-24s released", e.name);
+     }
+     button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
+-    check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none)");
++    // the Guide / Xbox / PS button has no PS2 button; it opens the quick menu (since 2026-10-26), which keeps every button from the game
++    // until it is closed, and pressing Guide again closes it
++    check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
++    button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
++    button(0, SDL_CONTROLLER_BUTTON_A, true);
++    check(buttons(poll_state(0)) == 0, "quick menu open: the game gets no button");
++    button(0, SDL_CONTROLLER_BUTTON_A, false);
++    button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
+     button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
+ 
+     const char *profile = SDL_getenv("PS2_PAD_PROFILE");
