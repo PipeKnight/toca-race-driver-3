@@ -62,7 +62,7 @@ diff --git a/scripts/fetch_wgpu.sh b/scripts/fetch_wgpu.sh
 diff --git a/scripts/fetch_sdl2.sh b/scripts/fetch_sdl2.sh
 --- a/scripts/fetch_sdl2.sh
 +++ b/scripts/fetch_sdl2.sh
-@@ -8,7 +8,7 @@ sha256=${2:-}
+@@ -8,7 +8,7 @@
  # from the release page (GitHub's digest for the file), checked by downloading it on 2026-10-31
  [ -n "$sha256" ] || [ "$version" != "$pinned" ] || sha256=f15cff5fca62ec9381a016ef1d42a95c638cd72d2f226ba5781c76fe43dbd1ac
  [ -n "$sha256" ] || { echo "SDL2: no SHA-256 known for $version: pass it as the second argument" >&2; exit 1; }
@@ -71,6 +71,25 @@ diff --git a/scripts/fetch_sdl2.sh b/scripts/fetch_sdl2.sh
  target="$here/third_party/sdl2"
  mkdir -p "$target"
  url="https://github.com/libsdl-org/SDL/releases/download/release-$version/SDL2-devel-$version-mingw.zip"
+@@ -19,7 +19,17 @@
+ fetch_download SDL2 "$target" sdl2.zip "$url" "$sha256" || exit 1
+ got=$(fetch_sha256 "$target/sdl2.zip")
+ if [ "$got" != "$sha256" ]; then rm -f "$target/sdl2.zip"; echo "SDL2: wrong SHA-256 $got (expected $sha256)" >&2; exit 1; fi
+-if command -v unzip > /dev/null; then unzip -o -q "$target/sdl2.zip" -d "$target"; else (cd "$target" && tar -xf sdl2.zip); fi
++if command -v unzip > /dev/null; then
++  unzip -o -q "$target/sdl2.zip" -d "$target"
++else
++  case "$(uname -s)" in
++    MINGW*|MSYS*)
++      # Some Windows destinations reject the modification times stored in the ZIP.
++      (cd "$target" && tar -xmf sdl2.zip) ;;
++    *)
++      (cd "$target" && tar -xf sdl2.zip) ;;
++  esac
++fi
+ cp -R "$target/SDL2-$version/x86_64-w64-mingw32/." "$target"
+ rm -rf "$target/SDL2-$version" "$target/sdl2.zip"
+ echo "SDL2 $version in $target"
 diff --git a/scripts/fetch_dxc.sh b/scripts/fetch_dxc.sh
 --- a/scripts/fetch_dxc.sh
 +++ b/scripts/fetch_dxc.sh
