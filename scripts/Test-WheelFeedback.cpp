@@ -21,6 +21,17 @@ int main() {
         check(!parse(invalid));
     check(report(axes(511, 0, 0)) == Report{255, 1, 0, 255, 8, 255, 255});
     check(report(axes(1023, 128, 255)) == Report{255, 3, 0, 255, 8, 127, 0});
+    check(report(axes(511, 255, 0) | buttons(0)) == Report{255, 1, 0, 255, 8, 0, 255});
+    check(report(axes(511, 0, 0) | buttons(8)) == Report{255, 1, 8, 255, 8, 255, 255});
+    check(report(axes(1023, 83, 200) | buttons(0x6c28)) == Report{255, 215, 8, 255, 2, 172, 55});
+    check(report(buttons(0x4000))[1] == 4);
+    check(report(buttons(0x2000))[1] == 16);
+    check(report(buttons(0x0800))[1] == 64);
+    check(report(buttons(0x0400))[1] == 128);
+    constexpr int directions[] = {1, 3, 2, 6, 4, 12, 8, 9};
+    for (int i = 0; i < 8; ++i)
+        check(report(buttons(directions[i] << 4))[4] == i);
+    check(report(buttons(0x50))[4] == 8);
     Mixer mix;
     auto send = [&](Report packet) { return mix.apply(packet.data()); };
     check(send({0x11, 8, 246, 128}) == 118);

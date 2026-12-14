@@ -56,15 +56,22 @@ temporary profile. This test does not measure real hardware latency or force fee
 
 ## Optional force feedback (source builds)
 
-TOCA Race Driver 3 (SLUS-21182) loaded LGDEV and initialized USB twice.
-The 3,820-frame Windows tutorial trace showed two connections and no reads
-of the wheel's interrupt input report. The test steering sequence therefore
-never reached the game. There were no force commands, including during
-the tutorial impact. Check USB enumeration and driver registration across
-the second USBD load before attempting physical tests.
+TOCA Race Driver 3 (SLUS-21182) loads USBD from two names in the same
+IOP session. A second USB stack lost the LGDEV registration. Reusing the
+resident module in USB wheel mode produced one connection, four muted
+startup packets and 106 post-start packets in 3,795 frames. Levels ranged
+from -121 to +118. The tutorial HUD went from 121 to 39 mph under braking.
+An earlier braking test recorded 66 packets in 3,550 frames and slowed
+from 105 to 70 mph on the straight.
 
-The normal wheel layout
-still works without USB emulation. No force is sent by default. This is a first
+**Use the wheel to start the game.** Map Start and Cross in F6. Confirm
+the title screen with Start on the wheel, then use its first directional
+hat and Cross for the profile and tutorial. Keyboard directional keys can
+substitute for the hat. Pressing a pedal does not confirm a menu. If the
+game selected the pad, restart and use only the wheel for confirmation.
+To use the pad layout again, remove the FFB setting and restart.
+
+The normal wheel layout still works without USB emulation. No force is sent by default. This is a first
 implementation for physical testing. I have not verified direction or strength on a
 real wheel base.
 
@@ -101,8 +108,9 @@ Keep this setting local to the game session.
 
 ### What the game controls
 
-The pad path stays active for driving and menus. The USB device also receives steering
-and pedal positions. The IOP processes the game's own USB transfer lists and decodes
+In USB mode the calibrated wheel uses its own steering, pedals, paddles,
+Start, Cross, Circle and hat report. It does not duplicate pedal presses
+on the pad. Keyboard and gamepad input remain separate. The IOP processes the game's own USB transfer lists and decodes
 the signed level of constant and variable Logitech forces, including slot play and
 stop commands. The SDL host sends a short constant effect only to the calibrated
 steering device. Separate pedals cannot be selected as the force target by pedal
@@ -130,3 +138,13 @@ clang++ -std=c++20 "-I$b/runtime/include" "-I$b/runtime/src/iop" scripts/Test-Wh
 clang++ -std=c++20 "-I$b/runtime/include" "-I$b/host" "-I$b/third_party/sdl2/include/SDL2" scripts/Test-WheelMotor.cpp -o local/test-motor.exe
 .\local\test-motor.exe
 ```
+
+### Scope of the virtual tests
+
+The Windows QA runner attached a virtual SDL2 steering device and a separate
+two-axis pedal device inside the test process. The test supplied calibration,
+substituted focus for the hidden window and used trace mode. No system
+wheel driver was installed and the host motor stayed off. The signed levels
+are game commands, not physical torque or a vendor compatibility rating.
+A physical test must confirm discovery, calibration, direction, force level,
+loss of focus and reconnect behavior on the actual driver.

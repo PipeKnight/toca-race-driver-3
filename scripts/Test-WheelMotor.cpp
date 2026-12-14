@@ -99,6 +99,8 @@ int main() {
     SDL_Event e{};
     e.type = SDL_KEYDOWN;
     e.key.keysym.scancode = SDL_SCANCODE_F7;
+    wheel_force::poll(focus, false, 0x4000, 128, 0, 0, 0x4000);
+    check(usb::report(usb::input.load())[1] == 5 && usb::report(usb::input.load())[5] == 255);
     wheel_force::poll(focus, false, 0xc000, 255, 140, 200);
     check(usb::input == usb::axes(1023, 140, 200));
     check(wheel_force::event(e, focus, false) && !m.device);

@@ -1,0 +1,134 @@
+diff --git a/runtime/include/ps2/wheel_feedback.hpp b/runtime/include/ps2/wheel_feedback.hpp
+--- a/runtime/include/ps2/wheel_feedback.hpp
++++ b/runtime/include/ps2/wheel_feedback.hpp
+@@ -36,11 +36,25 @@
+ constexpr std::uint32_t axes(int x, Byte gas, Byte brake) {
+     return std::uint32_t(x) | (std::uint32_t(gas) << 16) | (std::uint32_t(brake) << 24);
+ }
+-constexpr Report report(std::uint32_t v) {
++// Keep the calibrated wheel buttons separate from the pedal pressure
++// bits in the pad layout. Throttle must never synthesize USB Cross.
++constexpr std::uint64_t buttons(std::uint16_t pad) {
++    return std::uint64_t(pad) << 32;
++}
++constexpr Report report(std::uint64_t v) {
++    const std::uint16_t pad = v >> 32;
++    constexpr Byte hats[] = {8, 0, 2, 1, 4, 8, 3, 8, 6, 7, 8, 8, 5, 8, 8, 8};
++    const Byte hat = hats[(pad >> 4) & 15];
++    // Driving Force buttons start at bit 10, immediately after steering.
++    const Byte keys = ((pad & 0x4000) ? 0x04 : 0) |  // Cross
++                      ((pad & 0x2000) ? 0x10 : 0) |  // Circle
++                      ((pad & 0x0800) ? 0x40 : 0) |  // R1
++                      ((pad & 0x0400) ? 0x80 : 0);   // L1
++    const Byte start = (pad & 8) ? 8 : 0;
+     Byte gas = v >> 16, brake = v >> 24;
+-    return {Byte(v), Byte((v >> 8) & 3), 0, 255, 8, Byte(255 - gas), Byte(255 - brake)};
++    return {Byte(v), Byte(((v >> 8) & 3) | keys), start, 255, hat, Byte(255 - gas), Byte(255 - brake)};
+ }
+-inline std::atomic<std::uint32_t> input{axes(511, 0, 0)};
++inline std::atomic<std::uint64_t> input{axes(511, 0, 0)};
+ inline std::atomic<std::uint64_t> output{0};
+ inline std::atomic<unsigned> generation{0};
+ inline std::atomic<bool> ready{false};
+diff --git a/host/wheel_force.hpp b/host/wheel_force.hpp
+--- a/host/wheel_force.hpp
++++ b/host/wheel_force.hpp
+@@ -115,13 +115,13 @@
+     }
+     return true;
+ }
+-inline void poll(SDL_Window *w, bool blocked, std::uint16_t pressed, int lx, int gas, int brake) {
++inline void poll(SDL_Window *w, bool blocked, std::uint16_t pressed, int lx, int gas, int brake, std::uint16_t keys = 0) {
+     if (!usb::enabled())
+         return;
+     if (blocked || !focused(w))
+         return stop();
+     const int x = lx > 128 ? 511 + (lx - 128) * 512 / 127 : lx * 511 / 128;
+-    usb::input = usb::axes(x, (pressed & 0x4000) ? gas : 0, (pressed & 0x8000) ? brake : 0);
++    usb::input = usb::axes(x, (pressed & 0x4000) ? gas : 0, (pressed & 0x8000) ? brake : 0) | usb::buttons(keys);
+     if (pressed & 8)
+         motor.close();
+     motor.drive(usb::millis());
+diff --git a/host/wheel.hpp b/host/wheel.hpp
+--- a/host/wheel.hpp
++++ b/host/wheel.hpp
+@@ -192,7 +192,7 @@
+     if (window) SDL_SetWindowTitle(window, title().c_str());
+     return true;
+ }
+-inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas) {
++inline void read(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &brake, std::uint8_t &gas, std::uint16_t *keys = nullptr) {
+     if (!ready || step >= 0 || !connected()) { armed = false; return; }
+     auto axis = [](int i) {
+         const auto &b = active.map[i];
+@@ -212,6 +212,12 @@
+         if (auto *d = find(b); d && b.index < SDL_JoystickNumButtons(d->handle) &&
+             SDL_JoystickGetButton(d->handle, b.index)) pressed |= 1u << bits[i-4];
+     }
++    if (keys) {
++        *keys = pressed;
++        auto *device = find(active.map[0]);
++        if (device && SDL_JoystickNumHats(device->handle) > 0)
++            *keys |= (SDL_JoystickGetHat(device->handle, 0) & 15) << 4;
++    }
+     if (throttle && !(pressed & 0x4000)) { gas = throttle; pressed |= 0x4000; }
+     if (stop && !(pressed & 0x8000)) { brake = stop; pressed |= 0x8000; }
+ }
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -812,17 +812,25 @@
+         if (rx == 0x80) rx = axis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
+         if (ry == 0x80) ry = axis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
+     }
+-    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
++    const bool usbWheel = port == 0 && ps2::wheel_usb::enabled();
++    std::uint16_t wheelPressed = 0, wheelKeys = 0;
++    std::uint8_t steering = 128, brake = 0, gas = 0;
++    if (usbWheel)
++        wheel::read(wheelPressed, steering, brake, gas, &wheelKeys);
++    else if (port == 0 && wheel::enabled())
++        wheel::read(pressed, lx, l2, r2);
+     if (g_menu.is_open() || wheel::step >= 0) g_block_input[port] = true;
+     if (g_block_input[port]) {
+-        if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
++        if (!pressed && !wheelPressed && !wheelKeys) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
+         pressed = 0;
+         lx = ly = rx = ry = 0x80;
+         l2 = r2 = 0xFF;
+     } else {
+         rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
+     }
+-    if (port == 0) wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port], pressed, lx, r2, l2);
++    if (usbWheel)
++        wheel_force::poll(g_window, g_menu.is_open() || g_block_input[port],
++                          wheelPressed | (pressed & 8), steering, gas, brake, wheelKeys | (pressed & 0xf0));
+     static std::uint64_t last[2] = {~0ull, ~0ull};
+     const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
+                                 (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
+diff --git a/runtime/src/iop/kernel.cpp b/runtime/src/iop/kernel.cpp
+--- a/runtime/src/iop/kernel.cpp
++++ b/runtime/src/iop/kernel.cpp
+@@ -1,4 +1,5 @@
+ #include "kernel.hpp"
++#include "ps2/wheel_feedback.hpp"
+ 
+ #include "hw.hpp"
+ #include "io.hpp"
+@@ -695,6 +696,16 @@
+                                 std::function<void(int, int)> done) {
+     using namespace kernel;
+     const std::string name = module_name_of(path);
++    // TOCA loads USBD from cdrom0: and cdrom: in one IOP session.
++    // A second instance loses the LGDEV registration on the first bus.
++    if (name == "USBD" && ps2::wheel_usb::enabled()) {
++        for (const auto &[id, m] : g_modules) {
++            if (m.name != name || !m.entry) continue;
++            const int existing = id;
++            if (done) done(existing, 0);
++            return existing;
++        }
++    }
+     auto hle = g_hle_modules.find(name);
+     if (hle != g_hle_modules.end()) {
+         if (g_trace_modules) std::fprintf(stderr, "[iop] %s handled natively\n", name.c_str());
