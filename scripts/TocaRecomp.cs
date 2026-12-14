@@ -36,7 +36,7 @@ internal static class TocaRecomp
         "--fullscreen        Open fullscreen.\n" +
         "--widescreen        Request 16:9 output while preserving its aspect ratio.\n" +
         "--render-scale N    Set internal resolution to 1x, 2x, 3x, or 4x.\n" +
-        "--controller-layout L  Use classic or racing-triggers.\n" +
+        "--controller-layout L  Use classic, racing-triggers or wheel.\n" +
         "--direct            Launch an existing build without running setup.\n" +
         "--prepare           Build the local runner and exit (--setup-only also works).\n" +
         "--inspect-disc      Print the disc's serial, revision and video mode.\n" +
@@ -121,8 +121,8 @@ internal static class TocaRecomp
                 case "--direct": direct = true; break;
                 case "--widescreen": widescreen = true; break;
                 case "--controller-layout":
-                    if (++index == args.Length || (args[index] != "classic" && args[index] != "racing-triggers"))
-                        throw new ArgumentException("Controller layout must be classic or racing-triggers.");
+                    if (++index == args.Length || (args[index] != "classic" && args[index] != "racing-triggers" && args[index] != "wheel"))
+                        throw new ArgumentException("Controller layout must be classic, racing-triggers or wheel.");
                     controllerLayout = args[index];
                     break;
                 case "--render-scale":

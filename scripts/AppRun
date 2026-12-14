@@ -37,8 +37,8 @@ while (($#)); do
         --widescreen) extra+=(--widescreen) ;;
         --controller-layout)
             case "${2:-}" in
-                classic|racing-triggers) export PS2_PAD_PROFILE=$2 ;;
-                *) die 2 'Controller layout must be classic or racing-triggers.' ;;
+                classic|racing-triggers|wheel) export PS2_PAD_PROFILE=$2 ;;
+                *) die 2 'Controller layout must be classic, racing-triggers or wheel.' ;;
             esac
             shift ;;
         --render-scale)
@@ -54,7 +54,7 @@ while (($#)); do
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
                 '              [--frame-limit COUNT] [--inspect-disc]' \
                 '              [--widescreen] [--render-scale 1|2|3|4]' \
-                '              [--controller-layout classic|racing-triggers]'
+                '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;
     esac
