@@ -56,10 +56,12 @@ temporary profile. This test does not measure real hardware latency or force fee
 
 ## Optional force feedback (source builds)
 
-TOCA Race Driver 3 (SLUS-21182) loaded the Logitech driver and initialized USB
-twice. A 3,820-frame Windows test reached the tutorial race and hit a tire wall.
-No USB force packets arrived, even during the impact. Wheel selection
-and gameplay feedback remain unverified.
+TOCA Race Driver 3 (SLUS-21182) loaded LGDEV and initialized USB twice.
+The 3,820-frame Windows tutorial trace showed two connections and no reads
+of the wheel's interrupt input report. The test steering sequence therefore
+never reached the game. There were no force commands, including during
+the tutorial impact. Check USB enumeration and driver registration across
+the second USBD load before attempting physical tests.
 
 The normal wheel layout
 still works without USB emulation. No force is sent by default. This is a first
