@@ -1,0 +1,44 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -65,4 +65,7 @@
+ WGPUInstance g_instance = nullptr;
+ WGPUAdapter g_adapter = nullptr;
++#ifdef _WIN32
++bool g_prime_startup_uploads = false;
++#endif
+ WGPUSurface g_surface = nullptr;
+ WGPUTextureFormat g_surface_format = WGPUTextureFormat_Undefined;
+@@ -2483,7 +2486,15 @@
+     }
+     bool selected_dx12 = false;
++#ifdef _WIN32
++    g_prime_startup_uploads = false;
++#endif
+     WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+     if (wgpuAdapterGetInfo(adapter, &info) == WGPUStatus_Success) {
+         selected_dx12 = info.backendType == WGPUBackendType_D3D12;
++#ifdef _WIN32
++        g_prime_startup_uploads = info.backendType == WGPUBackendType_Vulkan &&
++                                  info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
++                                  os::env("PS2_GPU_PRIME_UPLOAD") != "0";
++#endif
+         const char *api = info.backendType == WGPUBackendType_Vulkan ? "Vulkan" : info.backendType == WGPUBackendType_D3D12 ? "Direct3D 12" : info.backendType == WGPUBackendType_Metal ? "Metal" : "other";
+         const bool software = info.adapterType == WGPUAdapterType_CPU;
+@@ -2772,4 +2783,17 @@
+     }
+     g_mode = m;
++#ifdef _WIN32
++    // On cold Intel Vulkan starts, the first game upload can wait for initial
++    // transfers. Drain during device setup so SDL presentation benefits too.
++    if (g_prime_startup_uploads) {
++        g_prime_startup_uploads = false;
++        const auto start = std::chrono::steady_clock::now();
++        wgpuQueueSubmit(g_queue, 0, nullptr);
++        wgpuDevicePoll(g_device, true, nullptr);
++        const double ms = std::chrono::duration<double, std::milli>(
++            std::chrono::steady_clock::now() - start).count();
++        std::fprintf(stderr, "[gpu] Intel Vulkan startup uploads drained in %.3f ms\n", ms);
++    }
++#endif
+     g_current_mode = m;
+     return true;
