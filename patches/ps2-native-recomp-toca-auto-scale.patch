@@ -54,7 +54,7 @@ diff --git a/host/window.cpp b/host/window.cpp
 +    static const std::string marker = ps2::os::env("PS2_AUTO_SCALE_MARKER");
 +    static AutoScale monitor;
 +    static std::uint64_t last_sample = 0;
-+    if (!marker.empty() && g_scale_now == 2 && g_gpu_present) {
++    if (!marker.empty() && g_scale_now == 2 && (g_gpu_present || ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1")) {
 +        if (!last_sample) monitor.enabled = true;
 +        const double ms = last_sample && !g_menu.is_open() ? (now - last_sample) * 1000.0 / SDL_GetPerformanceFrequency() : 0;
 +        last_sample = now;

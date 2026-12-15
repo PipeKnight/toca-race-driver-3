@@ -98,6 +98,24 @@
       ]
     },
     {
+      "id": "presentation",
+      "label": "Window presentation",
+      "in": "args",
+      "choices": [
+        { "label": "Standard", "args": [] },
+        { "label": "SDL compatibility", "args": ["--presentation", "sdl"] }
+      ]
+    },
+    {
+      "id": "graphics-api",
+      "label": "Graphics API",
+      "in": "args",
+      "choices": [
+        { "label": "Automatic", "args": [] },
+        { "label": "Vulkan", "args": ["--graphics-api", "vulkan"] }
+      ]
+    },
+    {
       "id": "render-scale",
       "label": "Internal resolution",
       "in": "args",

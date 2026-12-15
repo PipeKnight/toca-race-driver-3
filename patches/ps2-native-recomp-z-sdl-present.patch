@@ -1,0 +1,24 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -172,4 +172,14 @@
+ 
+ bool create_renderer() {
++    // Keep GS rendering on the GPU. Only the last copy to the window uses SDL.
++    if (ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") {
++        g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
++        if (!g_renderer) {
++            std::fprintf(stderr, "[window] SDL software presentation unavailable: %s\n", SDL_GetError());
++            return false;
++        }
++        std::fprintf(stderr, "[window] SDL software presentation enabled\n");
++        return true;
++    }
+     g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
+     if (!g_renderer) g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
+@@ -190,5 +200,5 @@
+ 
+ bool attach_gpu() {
+-    if (std::getenv("PS2_SDL_RENDERER")) return false;
++    if (std::getenv("PS2_SDL_RENDERER") || ps2::os::env("PS2_TOCA_SDL_PRESENT") == "1") return false;
+     SDL_SysWMinfo info;
+     SDL_VERSION(&info.version);
