@@ -19,7 +19,7 @@ using System.Text;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.6";
+    internal const string Version = "1.0.7";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -36,6 +36,7 @@ internal static class TocaRecomp
         "--fullscreen        Open fullscreen.\n" +
         "--widescreen        Request 16:9 output while preserving its aspect ratio.\n" +
         "--window-size WxH    Set the output window independently of render scale.\n" +
+        "--presentation MODE Use standard or sdl for the final window copy.\n" +
         "--graphics-api API  Select auto, dx12 or vulkan for rendering.\n" +
         "--render-scale N    Use 1x to 4x or auto (adjust on next launch).\n" +
         "--controller-layout L  Use classic, racing-triggers or wheel.\n" +
@@ -97,6 +98,7 @@ internal static class TocaRecomp
         string dtmMod = null;
         string display = null;
         string graphicsApi = null;
+        string presentation = null;
         string renderScale = null;
         string windowSize = null;
         string controllerLayout = null;
@@ -139,6 +141,11 @@ internal static class TocaRecomp
                         width < 320 || width > 7680 || height < 240 || height > 4320)
                         throw new ArgumentException("Window size must be between 320x240 and 7680x4320.");
                     windowSize = width + "x" + height;
+                    break;
+                case "--presentation":
+                    if (++index == args.Length || (args[index] != "standard" && args[index] != "sdl"))
+                        throw new ArgumentException("--presentation requires standard or sdl.");
+                    presentation = args[index];
                     break;
                 case "--graphics-api":
                     if (++index == args.Length || (args[index] != "auto" &&
@@ -213,6 +220,8 @@ internal static class TocaRecomp
 
         var startInfo = new ProcessStartInfo(python, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
         if (windowSize != null) startInfo.EnvironmentVariables["PS2_WINDOW_SIZE"] = windowSize;
+        if (presentation != null)
+            startInfo.EnvironmentVariables["PS2_TOCA_SDL_PRESENT"] = presentation == "sdl" ? "1" : "0";
         if (graphicsApi == "auto") startInfo.EnvironmentVariables.Remove("PS2_GPU_BACKEND");
         else if (graphicsApi != null) startInfo.EnvironmentVariables["PS2_GPU_BACKEND"] = graphicsApi;
         if (renderScale != null)

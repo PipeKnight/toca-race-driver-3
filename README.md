@@ -1,6 +1,8 @@
 # TOCA Race Driver 3 PS2 recompilation
 
-## Unreleased changes
+## Changes in v1.0.7
+
+If the picture freezes for seconds, try **Window presentation → SDL compatibility** in RecompLauncher or add `--presentation sdl` to the launch command. The GPU still renders the game. SDL copies the final image to the window in software, bypassing WebGPU presentation. This can add CPU load and limit image quality. Start at 1x and use windowed mode for comparison. Choose Standard or remove the flag to switch back. Changing this option requires a restart.
 
 The audio player can slow down sooner when a frame blocks sound production. It shortens the search for matching audio samples when the buffer is nearly empty and reduces the extra latency after a stall. This helps with brief interruptions. A long graphics or disk stall can still cause silence.
 

@@ -48,6 +48,13 @@ while (($#)); do
                 die 2 'Window size must be between 320x240 and 7680x4320.'
             export PS2_WINDOW_SIZE=$2
             shift ;;
+        --presentation)
+            case ${2:-} in
+                standard) export PS2_TOCA_SDL_PRESENT=0 ;;
+                sdl) export PS2_TOCA_SDL_PRESENT=1 ;;
+                *) die 2 '--presentation requires standard or sdl.' ;;
+            esac
+            shift ;;
         --graphics-api)
             case ${2:-} in
                 auto) unset PS2_GPU_BACKEND ;;
@@ -70,7 +77,7 @@ while (($#)); do
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
                 '              [--frame-limit COUNT] [--inspect-disc]' \
-                '              [--widescreen] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto] [--graphics-api auto|vulkan]' \
+                '              [--widescreen] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
                 '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;

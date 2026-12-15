@@ -98,6 +98,15 @@
       ]
     },
     {
+      "id": "presentation",
+      "label": "Window presentation",
+      "in": "args",
+      "choices": [
+        { "label": "Standard", "args": [] },
+        { "label": "SDL compatibility", "args": ["--presentation", "sdl"] }
+      ]
+    },
+    {
       "id": "graphics-api",
       "label": "Graphics API",
       "in": "args",
