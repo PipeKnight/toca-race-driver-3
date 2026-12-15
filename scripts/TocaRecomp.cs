@@ -36,6 +36,7 @@ internal static class TocaRecomp
         "--fullscreen        Open fullscreen.\n" +
         "--widescreen        Request 16:9 output while preserving its aspect ratio.\n" +
         "--window-size WxH    Set the output window independently of render scale.\n" +
+        "--graphics-api API  Select auto, dx12 or vulkan for rendering.\n" +
         "--render-scale N    Use 1x to 4x or auto (adjust on next launch).\n" +
         "--controller-layout L  Use classic, racing-triggers or wheel.\n" +
         "--direct            Launch an existing build without running setup.\n" +
@@ -95,6 +96,7 @@ internal static class TocaRecomp
         string roadAmerica = null;
         string dtmMod = null;
         string display = null;
+        string graphicsApi = null;
         string renderScale = null;
         string windowSize = null;
         string controllerLayout = null;
@@ -137,6 +139,12 @@ internal static class TocaRecomp
                         width < 320 || width > 7680 || height < 240 || height > 4320)
                         throw new ArgumentException("Window size must be between 320x240 and 7680x4320.");
                     windowSize = width + "x" + height;
+                    break;
+                case "--graphics-api":
+                    if (++index == args.Length || (args[index] != "auto" &&
+                        args[index] != "vulkan" && args[index] != "dx12"))
+                        throw new ArgumentException("--graphics-api requires auto, dx12, or vulkan.");
+                    graphicsApi = args[index];
                     break;
                 case "--render-scale":
                     if (++index == args.Length || (args[index] != "auto" &&
@@ -205,6 +213,8 @@ internal static class TocaRecomp
 
         var startInfo = new ProcessStartInfo(python, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
         if (windowSize != null) startInfo.EnvironmentVariables["PS2_WINDOW_SIZE"] = windowSize;
+        if (graphicsApi == "auto") startInfo.EnvironmentVariables.Remove("PS2_GPU_BACKEND");
+        else if (graphicsApi != null) startInfo.EnvironmentVariables["PS2_GPU_BACKEND"] = graphicsApi;
         if (renderScale != null)
         {
             startInfo.EnvironmentVariables["PS2_AUTO_SCALE"] = renderScale == "auto" ? "1" : "0";

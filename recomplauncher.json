@@ -98,6 +98,15 @@
       ]
     },
     {
+      "id": "graphics-api",
+      "label": "Graphics API",
+      "in": "args",
+      "choices": [
+        { "label": "Automatic", "args": [] },
+        { "label": "Vulkan", "args": ["--graphics-api", "vulkan"] }
+      ]
+    },
+    {
       "id": "render-scale",
       "label": "Internal resolution",
       "in": "args",

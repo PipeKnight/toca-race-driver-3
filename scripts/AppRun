@@ -48,6 +48,13 @@ while (($#)); do
                 die 2 'Window size must be between 320x240 and 7680x4320.'
             export PS2_WINDOW_SIZE=$2
             shift ;;
+        --graphics-api)
+            case ${2:-} in
+                auto) unset PS2_GPU_BACKEND ;;
+                vulkan) export PS2_GPU_BACKEND=vulkan ;;
+                *) die 2 '--graphics-api requires auto or vulkan on Linux.' ;;
+            esac
+            shift ;;
         --render-scale)
             case ${2:-} in
                 auto) export PS2_AUTO_SCALE=1 ;;
@@ -63,7 +70,7 @@ while (($#)); do
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
                 '              [--frame-limit COUNT] [--inspect-disc]' \
-                '              [--widescreen] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto]' \
+                '              [--widescreen] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto] [--graphics-api auto|vulkan]' \
                 '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;
