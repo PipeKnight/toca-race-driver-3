@@ -20,7 +20,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force build/ci | Out-Null
-          python -B scripts/test_game_disc.py
+          python -B -m unittest discover -s scripts -p 'test_game_disc.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p 'test_setup_repair.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Invoke-WebRequest 'https://recomplauncher.com/schema/recomplauncher.json' -OutFile build/ci/schema.json
           python -m pip install jsonschema==4.23.0
@@ -60,14 +62,16 @@ jobs:
           if ($env:RUNNER_OS -eq 'Linux') {
             # Match the source normalization in AppRun before applying LF patches.
             $paths = @('runtime/src/system.cpp', 'runtime/src/quick_keys.inc', 'runtime/include/ps2/system.hpp', 'host/window.cpp', 'host/pad_test.cpp')
+            $paths += @('host/wheel.hpp', 'host/wheel_force.hpp', 'runtime/include/ps2/wheel_feedback.hpp', 'runtime/src/gs/gpu/gpu.cpp', 'runtime/src/iop/hw.cpp', 'runtime/src/iop/hw.hpp', 'runtime/src/iop/kernel.cpp')
             foreach ($path in $paths) {
+              if (!(Test-Path -LiteralPath (Join-Path $source $path))) { continue }
               $file = Join-Path $source $path
               $text = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
               [IO.File]::WriteAllText($file, $text, [Text.UTF8Encoding]::new($false))
             }
           }
           $env:GIT_CEILING_DIRECTORIES = $parent
-          foreach ($name in 'ps2-native-recomp-pad-pressure.patch', 'ps2-native-recomp-racing-triggers.patch') {
+          foreach ($name in 'ps2-native-recomp-pad-pressure.patch', 'ps2-native-recomp-racing-triggers.patch', 'ps2-native-recomp-wheel.patch', 'ps2-native-recomp-wheel2-feedback.patch', 'ps2-native-recomp-wheel3-toca.patch', 'ps2-native-recomp-display.patch') {
             $patch = (Resolve-Path "patches/$name").Path
             git -C $source apply --no-index $patch
             if ($LASTEXITCODE) { exit $LASTEXITCODE }

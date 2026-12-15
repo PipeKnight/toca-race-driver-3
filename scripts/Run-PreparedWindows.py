@@ -33,12 +33,16 @@ def read_identity(disc, backend, config):
 def warm_intro_vu(disc, compiler, runner, cache, report_progress):
     vu = cache / 'vu'
     marker = vu / '.intro-vu1-v1'
-    libraries = {path.name for path in vu.glob('????????-*.dll') if path.is_file()}
+    libraries = {path.name for path in vu.glob('????????-*.dll') if path.is_file() and path.stat().st_size > 0}
     try:
         if marker.is_file():
-            previous = set(marker.read_text(encoding='ascii').split())
+            try:
+                previous = set(marker.read_text(encoding='ascii').split())
+            except UnicodeError:
+                previous = set()
             if previous and previous <= libraries:
                 return
+            marker.unlink(missing_ok=True)
 
         if report_progress:
             print('progress 0.90 Preparing the introductory race', flush=True)
@@ -48,7 +52,7 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
             built = work / 'vu'
             # Keep diagnostics and player-specific rendering and input overrides out of this run.
             env = {key: value for key, value in os.environ.items()
-                   if not key.upper().startswith(('PS2_', 'SDL_')) or key.upper() == 'PS2_DVD_READER'}
+                   if not key.upper().startswith(('PS2_', 'SDL_')) or key.upper() in ('PS2_DVD_READER', 'PS2_GPU_BACKEND')}
             env.update(PS2_VU_CXX=str(compiler), PS2_VU_LIVE=str(built),
                        PS2_VU_LIVE_DRAIN='1', PS2_TOCA_EFU_TIMING='1',
                        TEMP=str(work), TMP=str(work))
@@ -69,7 +73,7 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
                                stderr=subprocess.STDOUT, timeout=180, check=True,
                                creationflags=subprocess.CREATE_NO_WINDOW)
             compiled = sorted(built.glob('????????-*.dll'))
-            if not compiled or 'stopped after 4100 frames' not in log.read_text(encoding='utf-8', errors='replace'):
+            if not compiled or any(not item.stat().st_size for item in compiled) or 'stopped after 4100 frames' not in log.read_text(encoding='utf-8', errors='replace'):
                 raise OSError('The warm-up did not reach the race and produce a VU1 cache.')
 
             vu.mkdir(exist_ok=True)

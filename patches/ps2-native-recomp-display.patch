@@ -1,0 +1,51 @@
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1916,7 +1916,27 @@
+ #endif
+     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
+     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+-    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
++    // Window dimensions and the guest's aspect ratio are independent.
++    int width = ps2::g_options.widescreen ? 1280 : 960, height = 720;
++    const auto requested = ps2::os::env("PS2_WINDOW_SIZE");
++    if (!requested.empty()) {
++        int w = 0, h = 0;
++        char tail = 0;
++        if (std::sscanf(requested.c_str(), "%4dx%4d%c", &w, &h, &tail) == 2 &&
++            w >= 320 && w <= 7680 && h >= 240 && h <= 4320) {
++            width = w;
++            height = h;
++        } else {
++            std::fprintf(stderr, "[video] invalid window size, using %dx%d\n", width, height);
++        }
++    }
++    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
++    if (g_window) {
++        int actual_w = 0, actual_h = 0;
++        SDL_GetWindowSize(g_window, &actual_w, &actual_h);
++        std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
++                     fullscreen ? "desktop fullscreen" : "windowed");
++    }
+     if (!g_window) {
+         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
+         return false;
+diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -1526,6 +1526,15 @@
+         const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+         const float vw = std::min(w, h * aspect), vh = vw / aspect;
+         wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
++        // Log the viewport actually submitted, including changes after resizing.
++        static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
++        if (last_w != w || last_h != h || last_aspect != aspect) {
++            std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
++                         w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
++            last_w = w;
++            last_h = h;
++            last_aspect = aspect;
++        }
+         wgpuRenderPassEncoderSetPipeline(rp, g_blit);
+         wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
+         wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
