@@ -27,3 +27,9 @@ See the [calibration guide](docs/wheel.md) for separate USB pedals, shared axes 
 ## Controller layout
 
 In RecompLauncher, choose **Controller layout → Racing triggers**, or launch with `--controller-layout racing-triggers`. The right trigger sends pressure to PS2 Cross and the left trigger sends pressure to PS2 Square. The original face buttons still work at full pressure. The game must use Cross and Square for acceleration and braking to use this preset. The classic layout maps the physical triggers to PS2 L2 and R2. With the racing layout, the keyboard can still send L2 and R2. This preset uses analog triggers on SDL-compatible controllers.
+
+## Auto Scale in development builds
+
+Select **Auto (2x to 1x on next launch)** under Internal resolution, or run with `--render-scale auto`. The first run uses 2x. The renderer measures consecutive one-second windows against the disc's 50 or 60 Hz target. If both medians exceed the frame budget by more than 3%, Auto selects 1x for future launches. Gaps over 100 ms reset the measurement.
+
+This version allocates video memory at startup. The running race keeps its original resolution. The choice lives in `.auto-native` under the current disc's runtime cache, separate from memory cards and key bindings. Remove only that marker while the game is closed to retry 2x automatically. Manual 1x through 4x settings ignore the marker.

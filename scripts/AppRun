@@ -49,8 +49,11 @@ while (($#)); do
             export PS2_WINDOW_SIZE=$2
             shift ;;
         --render-scale)
-            [[ ${2:-} =~ ^[1-4]$ ]] || die 2 '--render-scale requires 1, 2, 3, or 4.'
-            export PS2_SCALE=$2
+            case ${2:-} in
+                auto) export PS2_AUTO_SCALE=1 ;;
+                [1-4]) export PS2_AUTO_SCALE=0 PS2_SCALE=$2 ;;
+                *) die 2 '--render-scale requires auto, 1, 2, 3, or 4.' ;;
+            esac
             shift ;;
         --fullscreen|--windowed)
             [[ -z $display || $display == "$1" ]] || die 2 'Choose either --windowed or --fullscreen.'
@@ -60,7 +63,7 @@ while (($#)); do
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
                 '              [--frame-limit COUNT] [--inspect-disc]' \
-                '              [--widescreen] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4]' \
+                '              [--widescreen] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto]' \
                 '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;
@@ -183,6 +186,15 @@ if [[ $video == PAL ]]; then extra+=(--pal); fi
 if ((save)); then extra+=(--memcard "$data/toca-$serial.ps2"); fi
 export PS2_VU_CXX=${PS2_VU_CXX:-$CXX}
 runtime_cache="$data/cache/runtime/${backend##*/}/$game"
+unset PS2_AUTO_SCALE_MARKER
+if [[ ${PS2_AUTO_SCALE:-0} == 1 ]]; then
+    mkdir -p -- "$runtime_cache"
+    if [[ -f "$runtime_cache/.auto-native" ]]; then
+        export PS2_SCALE=1
+    else
+        export PS2_SCALE=2 PS2_AUTO_SCALE_MARKER="$runtime_cache/.auto-native"
+    fi
+fi
 export PS2_EE_LIVE=${PS2_EE_LIVE:-"$runtime_cache/ee"}
 export PS2_VU_LIVE=${PS2_VU_LIVE:-"$runtime_cache/vu"}
 if [[ ${RECOMPLAUNCHER:-} == 1 ]]; then export PS2_RECORD=${PS2_RECORD:-0}; fi

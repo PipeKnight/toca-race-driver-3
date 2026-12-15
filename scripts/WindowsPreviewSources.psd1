@@ -27,6 +27,7 @@
         'ps2-native-recomp-wheel2-feedback.patch'
         'ps2-native-recomp-wheel3-toca.patch'
         'ps2-native-recomp-display.patch'
+        'ps2-native-recomp-toca-auto-scale.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd-setup.patch'
         'ps2-native-recomp-v0.0.5-dvd-folder.patch'

@@ -36,7 +36,7 @@ internal static class TocaRecomp
         "--fullscreen        Open fullscreen.\n" +
         "--widescreen        Request 16:9 output while preserving its aspect ratio.\n" +
         "--window-size WxH    Set the output window independently of render scale.\n" +
-        "--render-scale N    Set internal resolution to 1x, 2x, 3x, or 4x.\n" +
+        "--render-scale N    Use 1x to 4x or auto (adjust on next launch).\n" +
         "--controller-layout L  Use classic, racing-triggers or wheel.\n" +
         "--direct            Launch an existing build without running setup.\n" +
         "--prepare           Build the local runner and exit (--setup-only also works).\n" +
@@ -139,8 +139,9 @@ internal static class TocaRecomp
                     windowSize = width + "x" + height;
                     break;
                 case "--render-scale":
-                    if (++index == args.Length || args[index].Length != 1 || args[index][0] < '1' || args[index][0] > '4')
-                        throw new ArgumentException("--render-scale requires 1, 2, 3, or 4.");
+                    if (++index == args.Length || (args[index] != "auto" &&
+                        (args[index].Length != 1 || args[index][0] < '1' || args[index][0] > '4')))
+                        throw new ArgumentException("--render-scale requires auto, 1, 2, 3, or 4.");
                     renderScale = args[index];
                     break;
                 case "--prepare":
@@ -204,7 +205,11 @@ internal static class TocaRecomp
 
         var startInfo = new ProcessStartInfo(python, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
         if (windowSize != null) startInfo.EnvironmentVariables["PS2_WINDOW_SIZE"] = windowSize;
-        if (renderScale != null) startInfo.EnvironmentVariables["PS2_SCALE"] = renderScale;
+        if (renderScale != null)
+        {
+            startInfo.EnvironmentVariables["PS2_AUTO_SCALE"] = renderScale == "auto" ? "1" : "0";
+            if (renderScale != "auto") startInfo.EnvironmentVariables["PS2_SCALE"] = renderScale;
+        }
         if (controllerLayout != null) startInfo.EnvironmentVariables["PS2_PAD_PROFILE"] = controllerLayout;
         using (var discHandle = File.Exists(disc) ? File.Open(disc, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
         using (Process helper = Process.Start(startInfo))
