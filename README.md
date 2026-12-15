@@ -6,6 +6,8 @@ The runner now writes a snapshot of the memory card in the background after 50 q
 
 Open **F1 → Reset picture filters** and confirm the reset to restore the default picture look and text filter. The picture look changes immediately. The text filter takes effect on restart. Launch overrides, resolution, fullscreen mode and controller bindings stay in place.
 
+If loud sounds crackle, try **F1 → Mix headroom**. Start with 3 dB and raise it to 6, 9 or 12 dB if needed. Higher values make the whole mix quieter so peaks have more room before clipping. The change takes effect on resume and is saved as `mix_headroom_db` in `keys.ini`. Choose 0 dB for original volume. This setting cannot restore distortion in the original recording or prevent stalls.
+
 ## Changes in v1.0.7
 
 If the picture freezes for seconds, try **Window presentation → SDL compatibility** in RecompLauncher or add `--presentation sdl` to the launch command. The GPU still renders the game. SDL copies the final image to the window in software, bypassing WebGPU presentation. This can add CPU load and limit image quality. Start at 1x and use windowed mode for comparison. Choose Standard or remove the flag to switch back. Changing this option requires a restart.
