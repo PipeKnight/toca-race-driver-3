@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Unreleased changes
+
+The runner now writes a snapshot of the memory card in the background after 50 quiet frames. Normal exit waits for pending saves. Existing card files and backups keep their format. Set `PS2_CARD_TIMING=1` to log validation, backup and replacement times.
+
+Open **F1 → Reset picture filters** and confirm the reset to restore the default picture look and text filter. The picture look changes immediately. The text filter takes effect on restart. Launch overrides, resolution, fullscreen mode and controller bindings stay in place.
+
 ## Changes in v1.0.7
 
 If the picture freezes for seconds, try **Window presentation → SDL compatibility** in RecompLauncher or add `--presentation sdl` to the launch command. The GPU still renders the game. SDL copies the final image to the window in software, bypassing WebGPU presentation. This can add CPU load and limit image quality. Start at 1x and use windowed mode for comparison. Choose Standard or remove the flag to switch back. Changing this option requires a restart.
