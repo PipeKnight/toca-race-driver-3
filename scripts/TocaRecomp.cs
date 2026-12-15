@@ -19,7 +19,7 @@ using System.Text;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.5";
+    internal const string Version = "1.0.6";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
