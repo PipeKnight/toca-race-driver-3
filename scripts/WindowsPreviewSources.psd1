@@ -34,6 +34,7 @@
         'ps2-native-recomp-z-sound-headroom.patch'
         'ps2-native-recomp-z-log-exit.patch'
         'ps2-native-recomp-z-queue-start.patch'
+        'ps2-native-recomp-z-readback-limit.patch'
         'ps2-native-recomp-z-sdl-present.patch'
         'ps2-native-recomp-toca-auto-scale.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd.patch'
