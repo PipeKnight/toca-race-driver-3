@@ -1,0 +1,98 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -22,4 +22,7 @@
+ #include <cstring>
+ #include <deque>
++#ifdef _WIN32
++#include <future>
++#endif
+ #include <memory>
+ #include <mutex>
+@@ -122,5 +125,13 @@
+ std::mutex g_raster_mip_lock;
+
+-// The fast program omits only sample_upscaled and sample_scaled. Test every
++// Only native triangles can use the shape-specialized shader. Test the
++// complete batch before dispatch. Kind is in the low byte, even on copies.
++static bool triangles_only(const std::uint32_t *shapes, std::uint32_t count) {
++    for (std::uint32_t i = 0; i < count; ++i)
++        if ((shapes[i * kPrimWords + 1] & kKindMask) != 0) return false;
++    return count != 0;
++}
++
++// At 2x the fast program omits only sample_upscaled and sample_scaled. Test every
+ // shape after plan_decodes, when each setup's decoded texture is final.
+ bool plain_textures(const std::uint32_t *shapes, const std::uint32_t *setups, std::uint32_t count) {
+@@ -1192,5 +1203,7 @@
+     if (g_bench.capturing && hw::enabled()) hw::capture_batch(static_cast<std::uint32_t>(g_bench.subs.size()), static_cast<std::uint32_t>(g_commands.size()), b.prims.data(), prims, b.setups.data(), static_cast<std::uint32_t>(b.setups.size() / kSetupWords));
+     const bool mip = mip_offset != 0xFFFFFFFFu;
+-    const bool fast = g_base_samples[mip] && plain_textures(b.prims.data(), b.setups.data(), prims);
++    const bool fast = g_base_samples[mip] && (g_scale == 1
++        ? triangles_only(b.prims.data(), prims)
++        : plain_textures(b.prims.data(), b.setups.data(), prims));
+     g_commands.push_back({kRaster, std::min(tiles, 1024u), (tiles + 1023) / 1024, param, mip, fast});
+     mark_rendered(pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy));
+@@ -2921,10 +2934,12 @@
+     }
+ #endif
+-    for (int i = 0; i < kPipelines; ++i) {
+-        g_pipelines[i] = make_pipeline(i, false);
+-        if (!g_pipelines[i]) return false;
+-    }
+ #ifdef _WIN32
+-    if (g_scale == 2 && !hw::enabled() && shader_text.empty() && os::env("PS2_BASE_SAMPLES") != "0") {
++    // At 1x, scaled reads are unreachable. Reuse those two pipeline slots
++    // for the triangle-only variants. Complete all jobs before releasing
++    // the shader module, including when a required pipeline fails.
++    std::future<WGPUComputePipeline> extra[2];
++    const bool want_extra = g_scale == 1 ? os::env("PS2_NATIVE_TRIANGLES") != "0"
++                                         : g_scale == 2 && os::env("PS2_BASE_SAMPLES") != "0";
++    if (want_extra && !hw::enabled() && shader_text.empty()) {
+         WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+         if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
+@@ -2933,12 +2948,31 @@
+             wgpuAdapterInfoFreeMembers(info);
+             if (supported) {
+-                g_base_samples[0] = make_pipeline(kRaster, false, true);
+-                if (has_mip) g_base_samples[1] = make_pipeline(kRaster, true, true);
+-                std::fprintf(stderr, "[gpu] Plain texture pipelines at 2x (base %d, mip %d, PS2_BASE_SAMPLES=0 disables)\n",
+-                             !!g_base_samples[0], !!g_base_samples[1]);
++                const auto policy = std::thread::hardware_concurrency() >= 8
++                    ? std::launch::async | std::launch::deferred : std::launch::deferred;
++                extra[0] = std::async(policy, make_pipeline, kRaster, false, true);
++                if (has_mip) extra[1] = std::async(policy, make_pipeline, kRaster, true, true);
+             }
+         }
+     }
+ #endif
++    bool ready = true;
++    for (int i = 0; i < kPipelines; ++i) {
++        g_pipelines[i] = make_pipeline(i, false);
++        if (!g_pipelines[i]) { ready = false; break; }
++    }
++#ifdef _WIN32
++    if (extra[0].valid()) {
++        for (int i = 0; i < 2; ++i)
++            if (extra[i].valid()) g_base_samples[i] = extra[i].get();
++        std::fprintf(stderr, "[gpu] %s (base %d, mip %d, %s=0 disables)\n",
++                     g_scale == 1 ? "Native triangle pipelines" : "Plain texture pipelines at 2x",
++                     !!g_base_samples[0], !!g_base_samples[1],
++                     g_scale == 1 ? "PS2_NATIVE_TRIANGLES" : "PS2_BASE_SAMPLES");
++    }
++#endif
++    if (!ready) {
++        release_module();
++        return false;
++    }
+     std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
+ #ifdef __EMSCRIPTEN__
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -1304,5 +1304,6 @@
+     rt_copy = false;
+     // word 1: the kind of shape in the low byte, bit 8 when the texture is an upscaled picture the GS drew (gpu.cpp, kUpscaledSource)
+-    let kind = data[p + 1u] & 0xFFu;
++    // At native scale the host sets BASE_SAMPLES only for pure triangle batches.
++    let kind = select(data[p + 1u] & 0xFFu, 0u, SCALE == 1u && BASE_SAMPLES);
+     upscaled_source = (data[p + 1u] & 0x100u) != 0u;
+     var at: Attr;
