@@ -34,6 +34,7 @@ while (($#)); do
         --direct) direct=1 ;;
         --inspect-disc) inspect=1 ;;
         --no-save) save=0 ;;
+        --wide-camera) export PS2_WIDE_CAMERA=1; extra+=(--widescreen) ;;
         --widescreen) extra+=(--widescreen) ;;
         --controller-layout)
             case "${2:-}" in
@@ -77,7 +78,7 @@ while (($#)); do
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
                 '              [--frame-limit COUNT] [--inspect-disc]' \
-                '              [--widescreen] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
+                '              [--widescreen] [--wide-camera] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
                 '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;

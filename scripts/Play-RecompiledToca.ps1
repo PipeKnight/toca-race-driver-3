@@ -4,6 +4,7 @@ param(
     [string]$Disc,
     [switch]$Fullscreen,
     [switch]$Widescreen,
+    [switch]$WideCamera,
     [switch]$NoSave,
     [uint32]$FrameLimit = 0,
     [string]$PreparedDirectory,
@@ -128,7 +129,8 @@ if (!$ValidateOnly -or $isFolder -or $isChd) {
         $memoryCard = Join-Path $gameDir $cardName
         $runnerArgs += @('--memcard', (Quote-RunnerPath $memoryCard))
     }
-    if ($Widescreen) { $runnerArgs += '--widescreen' }
+    if ($WideCamera) { $env:PS2_WIDE_CAMERA = "1" }
+    if ($Widescreen -or $WideCamera) { $runnerArgs += '--widescreen' }
     if ($FrameLimit) {
         $runnerArgs += @('--frames', $FrameLimit)
     }

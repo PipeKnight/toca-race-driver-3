@@ -105,12 +105,14 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
         else:
             card = 'road-america.ps2' if args.RoadAmericaDirectory else f'toca-{serial.lower()}.ps2'
         command.extend(('--memcard', str(data / card)))
-    if args.Widescreen:
+    if args.Widescreen or getattr(args, "WideCamera", False):
         command.append('--widescreen')
     if args.FrameLimit:
         command.extend(('--frames', str(args.FrameLimit)))
 
     env = os.environ.copy()
+    if getattr(args, "WideCamera", False):
+        env["PS2_WIDE_CAMERA"] = "1"
     env.pop("PS2_AUTO_SCALE_MARKER", None)
     if env.get("PS2_AUTO_SCALE") == "1":
         cache.mkdir(parents=True, exist_ok=True)
@@ -136,7 +138,7 @@ def main():
         parser.add_argument(f'-{name}', type=Path, required=True)
     for name in ('RoadAmericaDirectory', 'DtmModDirectory'):
         parser.add_argument(f'-{name}', type=Path)
-    for name in ('Fullscreen', 'Widescreen', 'NoSave', 'InspectDisc', 'Direct', 'SetupOnly'):
+    for name in ('Fullscreen', 'Widescreen', 'WideCamera', 'NoSave', 'InspectDisc', 'Direct', 'SetupOnly'):
         parser.add_argument(f'-{name}', action='store_true')
     parser.add_argument('-FrameLimit', type=int, default=0)
     args = parser.parse_args()

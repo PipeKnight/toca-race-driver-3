@@ -1,0 +1,239 @@
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2,4 +2,5 @@
+ #include "big_stack_thread.hpp"
+ 
++#include "ps2/wide.hpp"
+ #include "ps2/system.hpp"
+ 
+@@ -1393,4 +1394,6 @@
+             else if (e.key.keysym.scancode == SDL_SCANCODE_F9) ps2::quick_request(ps2::QuickKey::report);
+         }
++        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)
++            ps2::wide::resize(e.window.data1, e.window.data2);
+         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && g_gpu_present) {
+             int w = 0, h = 0;
+@@ -1435,9 +1438,17 @@
+         if (g_texture) SDL_DestroyTexture(g_texture);
+         g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
+-        SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (ps2::g_options.widescreen ? 9 : 3) / (ps2::g_options.widescreen ? 16 : 4));
++        if (!ps2::wide::enabled())
++             SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (ps2::g_options.widescreen ? 9 : 3) / (ps2::g_options.widescreen ? 16 : 4));
+         g_tex_w = w;
+         g_tex_h = h;
+     }
+-    SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
++    if (ps2::wide::enabled()) {
++         const float aspect = ps2::wide::aspect(false);
++         int lw, lh;
++         SDL_RenderGetLogicalSize(g_renderer, &lw, &lh);
++         const int scaled = static_cast<int>(aspect * 1080.f + 0.5f);
++         if (lw != scaled || lh != 1080) SDL_RenderSetLogicalSize(g_renderer, scaled, 1080);
++     }
++     SDL_UpdateTexture(g_texture, nullptr, rgba, static_cast<int>(w * 4));
+     SDL_RenderClear(g_renderer);
+     SDL_RenderCopy(g_renderer, g_texture, nullptr, nullptr);
+@@ -2020,4 +2031,5 @@
+         int actual_w = 0, actual_h = 0;
+         SDL_GetWindowSize(g_window, &actual_w, &actual_h);
++        ps2::wide::resize(actual_w, actual_h);
+         std::fprintf(stderr, "[video] requested %dx%d, SDL %dx%d, %s\n", width, height, actual_w, actual_h,
+                      fullscreen ? "desktop fullscreen" : "windowed");
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -221,5 +221,5 @@
+              (base_ <= 0x00389084u && 0x00388F98u < end) ||
+              (base_ <= 0x0037C528u && 0x0037C528u < end));
+-        out_ << "#include \"units.hpp\"\n";
++        out_ << "#include \"units.hpp\"\n#include \"ps2/wide.hpp\"\n";
+         if (asset_hooks) out_ << "#include \"ps2/disc.hpp\"\n";
+         out_ << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
+@@ -777,5 +777,18 @@
+         case Sw: line(std::format("st32({}, {});", address(i), w(rt))); break;
+         case Sd: line(std::format("st64({}, {});", address(i), d(rt))); break;
+-        case Lwc1: line(std::format("{} = ld32({});", f(i.ft()), address(i))); break;
++        case Lwc1: {
++            // The course and the cars each have a separate horizontal scale.
++            // Ignore relocated data addresses, but verify the surrounding math.
++            const auto word = [&](int n) { return image_.word(i.pc + n * 4).value_or(0u); };
++            const bool horizontal = !relocatable_ && (
++                ((word(0) >> 16) == 0xc463 && word(-1) == 0x46002103u &&
++                 word(1) == 0x3c014000u &&
++                 (word(2) == 0x44813800u || word(2) == 0x44813000u) && word(3) == 0x46000847u) ||
++                ((word(0) >> 16) == 0xc441 && word(-2) == 0x44811800u && word(1) == 0 &&
++                 word(2) == 0 && word(3) == 0x46040003u && word(4) == 0x3c0140fcu));
++            if (horizontal) line(std::format("{} = wide::projection(ld32({}));", f(i.ft()), address(i)));
++            else line(std::format("{} = ld32({});", f(i.ft()), address(i)));
++            break;
++        }
+         case Swc1: line(std::format("st32({}, {});", address(i), f(i.ft()))); break;
+         case Lqc2:
+--- /dev/null
++++ b/runtime/include/ps2/wide.hpp
+@@ -0,0 +1,76 @@
++#pragma once
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++
++namespace ps2::wide {
++constexpr float original = 4.f / 3.f;
++
++inline bool enabled() {
++    static const bool on = [] {
++        const char *value = std::getenv("PS2_WIDE_CAMERA");
++        return value && std::strcmp(value, "1") == 0;
++    }();
++    return on;
++}
++
++// The window, EE and renderer may all run on different threads.
++inline std::atomic<float> target{original};
++inline std::atomic<float> active{original};
++inline unsigned remaining = 0; // EE thread only
++
++inline void resize(int width, int height) {
++    if (!enabled() || width <= 0 || height <= 0) return;
++    const float ratio = static_cast<float>(width) / height;
++    target.store(ratio < original ? original : ratio > 32.f / 9.f ? 32.f / 9.f : ratio, std::memory_order_relaxed);
++}
++
++inline void tick() {
++    // Allow interlaced fields and a short gap between camera updates.
++    if (remaining && !--remaining) active.store(original, std::memory_order_relaxed);
++}
++
++inline float aspect(bool legacy) {
++    if (!enabled()) return legacy ? 16.f / 9.f : original;
++    return active.load(std::memory_order_relaxed);
++}
++
++inline float scalar(std::uint32_t bits) {
++    float x;
++    std::memcpy(&x, &bits, sizeof(x));
++    return x;
++}
++
++inline std::uint32_t projection(std::uint32_t bits) {
++    if (!enabled()) return bits;
++    const float ratio = target.load(std::memory_order_relaxed);
++    const float x = scalar(bits);
++    if (ratio <= original || !(x > 0.f && x < 8192.f)) return bits;
++    const float corrected = x * (original / ratio);
++    std::memcpy(&bits, &corrected, sizeof(bits));
++    remaining = 6;
++    active.store(ratio, std::memory_order_relaxed);
++    return bits;
++}
++
++template<class Vertex>
++inline bool instruments(Vertex *out, const Vertex *in, int count, unsigned attr,
++                        std::uint64_t xyoffset, std::uint64_t test, std::uint64_t frame, std::uint64_t scissor) {
++    const bool hud = ((test >> 17) & 3u) == 1u && (attr & 64u) &&
++        (in[0].z == 0xfffffu || in[0].z == 0xffffffu ||
++         ((attr & 7u) == 3u && in[0].z > 0xfffffu));
++    const bool map = (scissor & 2047u) > 0 && ((scissor >> 16) & 2047u) < 200u &&
++                     ((scissor >> 32) & 2047u) > 220u;
++    if (((frame >> 16) & 63u) != 8u || (!map && !hud)) return false;
++    const float ratio = active.load(std::memory_order_relaxed);
++    if (ratio <= original) return false;
++    const int center = static_cast<int>(xyoffset & 65535u) + 256 * 16;
++    for (int i = 0; i < count; ++i) {
++        out[i] = in[i];
++        const float corrected = center + (static_cast<int>(in[i].x) - center) * (original / ratio);
++        out[i].x = static_cast<unsigned>(corrected + 0.5f);
++    }
++    return true;
++}
++}  // namespace ps2::wide
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -1,2 +1,3 @@
++#include "ps2/wide.hpp"
+ #include "gpu.hpp"
+ #include "hwdraw.hpp"
+@@ -1660,5 +1661,5 @@
+         WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc, &rd);
+         const float w = static_cast<float>(g_surface_width), h = static_cast<float>(g_surface_height);
+-        const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++        const float aspect = wide::aspect(g_options.widescreen);
+         const float vw = std::min(w, h * aspect), vh = vw / aspect;
+         wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
+@@ -1667,5 +1668,5 @@
+         if (last_w != w || last_h != h || last_aspect != aspect) {
+             std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
+-                         w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
++                         w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, wide::enabled() ? (aspect > wide::original ? "wide-camera" : "4:3") : (g_options.widescreen ? "16:9" : "4:3"));
+             last_w = w;
+             last_h = h;
+@@ -3889,5 +3890,5 @@
+     push_display(src, current, param);
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t blit[8] = {src.width * g_scale, src.height * g_scale, current, previous, blend ? 1u : 0u, static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+@@ -4069,5 +4070,5 @@
+     // window's size and the picture look of now
+     const float sw = static_cast<float>(g_surface_width), sh = static_cast<float>(g_surface_height);
+-    const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float aspect = wide::aspect(g_options.widescreen);
+     const float vw = std::min(sw, sh * aspect), vh = vw / aspect;
+     const std::uint32_t tail[3] = {static_cast<std::uint32_t>(vw), static_cast<std::uint32_t>(vh), ps2::video_options()};
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -1,2 +1,3 @@
++#include "ps2/wide.hpp"
+ #include "gs.hpp"
+ 
+@@ -764,8 +765,33 @@
+     if (draw) {
+         if (!trace::g_any || trace::draw(s, needed)) {
+-            if (cpu_raster()) raster::draw(s, s.queue, needed);
+-#ifdef PS2_GPU
+-            if (gpu_on()) gpu::draw(s, s.queue, needed);
+-#endif
++            Vertex adjusted[3];
++             const Vertex *vertices = s.queue;
++             Context *clipped = nullptr;
++             std::uint64_t saved = 0;
++             if (wide::enabled()) {
++                 const auto attr = static_cast<unsigned>(s.prmodecont & 1u ? s.prim : (s.prim & 7u) | (s.prmode & ~7ull));
++                 auto &ctx = s.ctx[(attr >> 9) & 1u];
++                 if (wide::instruments(adjusted, s.queue, needed, attr, ctx.xyoffset, ctx.test, ctx.frame, ctx.scissor)) {
++                     vertices = adjusted;
++                     const unsigned left = ctx.scissor & 2047u;
++                     const unsigned right = (ctx.scissor >> 16) & 2047u;
++                     if (right > left && right < 200) {
++                         // Mini-map clips use physical pixels, just like vertices.
++                         const float scale = wide::original / wide::aspect(false);
++                         auto fit = [scale](float x) {
++                             return static_cast<unsigned>(256.5f + (x - 256.f) * scale);
++                         };
++                         saved = ctx.scissor;
++                         clipped = &ctx;
++                         ctx.scissor = (saved & ~0x07ff07ffull) | fit(left) | ((fit(right + 1) - 1) << 16);
++                         ++g_setup_generation;
++                     }
++                 }
++             }
++             if (cpu_raster()) raster::draw(s, vertices, needed);
++#ifdef PS2_GPU
++            if (gpu_on()) gpu::draw(s, vertices, needed);
++#endif
++            if (clipped) { clipped->scissor = saved; ++g_setup_generation; }
+         }
+         ++g_primitives;
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -1,2 +1,3 @@
++#include "ps2/wide.hpp"
+ #include "dmac.hpp"
+ #include "gs/gif.hpp"
+@@ -294,4 +295,5 @@
+ void vblank() {
+     ++g_frames;
++    wide::tick();
+     // Offline EE cache preparation: capture only explicitly requested frames.
+     // Disabled for normal runs; the filenames retain the frame and address so
