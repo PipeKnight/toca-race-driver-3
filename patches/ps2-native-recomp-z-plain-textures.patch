@@ -1,0 +1,157 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -117,7 +117,26 @@
+ // in the background after the plain programs; a batch that needs it waits for it (pipeline_of), every other batch never does.
+ WGPUComputePipeline g_raster_mip = nullptr;
++WGPUComputePipeline g_base_samples[2] = {};
+ std::thread *g_raster_mip_thread = nullptr;  // never destroyed: a running thread's destructor at exit would end the program
+ std::atomic<bool> g_raster_mip_ready{false};
+ std::mutex g_raster_mip_lock;
++
++// The fast program omits only sample_upscaled and sample_scaled. Test every
++// shape after plan_decodes, when each setup's decoded texture is final.
++bool plain_textures(const std::uint32_t *shapes, const std::uint32_t *setups, std::uint32_t count) {
++    for (std::uint32_t i = 0; i < count; ++i) {
++        const auto *p = shapes + i * kPrimWords;
++        if (p[1] & kUpscaledSource) return false;
++        // A near-unit sprite may use rt_copy even without kUpscaledSource.
++        // Leave every possible direct, undecoded sprite to the full shader.
++        if ((p[1] & kKindMask) == 1u) {
++            const auto *s = setups + p[0] * kSetupWords;
++            const auto psm = s[14];
++            const bool direct = psm <= 2u || psm == 0x0Au || psm >= 0x30u;
++            if ((s[0] & 2u) && direct && s[24] == 0xFFFFFFFFu) return false;
++        }
++    }
++    return true;
++}
+ 
+ struct Command {
+@@ -126,8 +145,10 @@
+     std::uint32_t param;
+     bool mip = false;  // kRaster only: the batch carries a mipmap table, so it needs the draw program built with HAS_MIP (g_raster_mip)
++    bool base_samples = false;
+ };
+ 
+ // The program a draw command runs. A batch with a mipmap table runs the HAS_MIP program, and waits here, once, until it is built.
+ WGPUComputePipeline pipeline_of(const Command &c) {
++    if (c.base_samples) return g_base_samples[c.mip];
+     if (!c.mip || c.pipeline != kRaster) return g_pipelines[c.pipeline];
+     if (!g_raster_mip_ready.load(std::memory_order_acquire)) {
+@@ -1122,5 +1143,7 @@
+     }
+     if (g_bench.capturing && hw::enabled()) hw::capture_batch(static_cast<std::uint32_t>(g_bench.subs.size()), static_cast<std::uint32_t>(g_commands.size()), b.prims.data(), prims, b.setups.data(), static_cast<std::uint32_t>(b.setups.size() / kSetupWords));
+-    g_commands.push_back({kRaster, std::min(tiles, 1024u), (tiles + 1023) / 1024, param, mip_offset != 0xFFFFFFFFu});
++    const bool mip = mip_offset != 0xFFFFFFFFu;
++    const bool fast = g_base_samples[mip] && plain_textures(b.prims.data(), b.setups.data(), prims);
++    g_commands.push_back({kRaster, std::min(tiles, 1024u), (tiles + 1023) / 1024, param, mip, fast});
+     mark_rendered(pages(b.fbp, b.fbw, b.fpsm, b.minx, b.miny, b.maxx, b.maxy));
+     if (b.zwrite) mark_rendered(pages(b.zbp, b.fbw, b.zpsm, b.minx, b.miny, b.maxx, b.maxy));
+@@ -1510,5 +1533,5 @@
+     WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, &cd);
+     Pipeline current = kPipelines;
+-    bool current_mip = false;
++    bool current_mip = false, current_base = false;
+     ++g_submits;
+     ++g_total_passes;
+@@ -1532,8 +1555,9 @@
+         ++g_dispatches[c.pipeline];
+         if (skip & (1u << c.pipeline)) continue;
+-        if (c.pipeline != current || c.mip != current_mip) {
++        if (c.pipeline != current || c.mip != current_mip || c.base_samples != current_base) {
+             wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
+             current = c.pipeline;
+             current_mip = c.mip;
++            current_base = c.base_samples;
+         }
+         const std::uint32_t offset = c.param * kParamStride;
+@@ -1705,5 +1729,5 @@
+             WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(enc, nullptr);
+             Pipeline current = kPipelines;
+-            bool current_mip = false;
++            bool current_mip = false, current_base = false;
+             for (std::size_t n = 0; n < g_bench.subs[i].commands.size(); ++n) {
+                 const Command &c = g_bench.subs[i].commands[n];
+@@ -1711,8 +1735,9 @@
+                 if (size_filter && size_filter <= 2 && c.pipeline == kRaster && ((c.x * c.y <= 8u) == (size_filter == 1))) continue;  // 1: leave out the small runs (8 tiles or fewer), 2: leave out the big ones
+                 if (size_filter >= 3 && c.pipeline == kRaster && (g_bench_glow[i][n] != 0) == (size_filter == 3)) continue;  // 3: leave out the full-screen sprite passes (lane glow), 4: leave out all the others
+-                if (c.pipeline != current || c.mip != current_mip) {
++                if (c.pipeline != current || c.mip != current_mip || c.base_samples != current_base) {
+                     wgpuComputePassEncoderSetPipeline(pass, pipeline_of(c));
+                     current = c.pipeline;
+                     current_mip = c.mip;
++                    current_base = c.base_samples;
+                 }
+                 const std::uint32_t offset = c.param * kParamStride;
+@@ -2779,5 +2804,5 @@
+     const std::uint32_t sharp = g_sharp_2d;
+     // `mip`: the draw program that reads mipmap levels (HAS_MIP in gs.wgsl); without it the program is the plain one
+-    auto make_pipeline = [=](int entry, bool mip) {
++    auto make_pipeline = [=](int entry, bool mip, bool base_samples = false) {
+         WGPUComputePipelineDescriptor cd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+         cd.layout = g_pipeline_layout;
+@@ -2785,5 +2810,5 @@
+         cd.compute.entryPoint = view(entry == kLoadClut && g_parallel_clut ? "load_clut_parallel" : kEntryPoints[entry]);
+         // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
+-        WGPUConstantEntry constants[5];
++        WGPUConstantEntry constants[6];
+         std::size_t count = 0;
+         const auto set = [&](bool declared, const char *key, double value) {
+@@ -2794,4 +2819,5 @@
+             ++count;
+         };
++        set(base_samples, "BASE_SAMPLES", 1.0);
+         set(true, "SCALE", static_cast<double>(scale));
+         set(has_tile, "TILE", static_cast<double>(tile));
+@@ -2810,4 +2836,8 @@
+         delete g_raster_mip_thread;
+         g_raster_mip_thread = nullptr;
++    }
++    for (auto &program : g_base_samples) {
++        if (program) wgpuComputePipelineRelease(program);
++        program = nullptr;
+     }
+     g_raster_mip = nullptr;
+@@ -2834,4 +2864,20 @@
+         if (!g_pipelines[i]) return false;
+     }
++#ifdef _WIN32
++    if (g_scale == 2 && !hw::enabled() && shader_text.empty() && os::env("PS2_BASE_SAMPLES") != "0") {
++        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++        if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
++            const bool supported = info.vendorID == 0x8086 && info.adapterType == WGPUAdapterType_IntegratedGPU &&
++                                   info.backendType == WGPUBackendType_D3D12;
++            wgpuAdapterInfoFreeMembers(info);
++            if (supported) {
++                g_base_samples[0] = make_pipeline(kRaster, false, true);
++                if (has_mip) g_base_samples[1] = make_pipeline(kRaster, true, true);
++                std::fprintf(stderr, "[gpu] Plain texture pipelines at 2x (base %d, mip %d, PS2_BASE_SAMPLES=0 disables)\n",
++                             !!g_base_samples[0], !!g_base_samples[1]);
++            }
++        }
++    }
++#endif
+     std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
+ #ifdef __EMSCRIPTEN__
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -13,4 +13,5 @@
+ 
+ override SCALE: u32 = 1u;
++override BASE_SAMPLES: bool = false;
+ override TILE: u32 = 16u;
+ 
+@@ -797,5 +798,5 @@
+ 
+ fn sample(s: Setup, uin: f32, vin: f32, k: u32) -> u32 {
+-    if (rt_copy) {
++    if (!BASE_SAMPLES && rt_copy) {
+         return sample_scaled(s, uin, vin);
+     }
+@@ -803,5 +804,5 @@
+         return fetch(s, i32(floor(uin)), i32(floor(vin)), k);
+     }
+-    if (SCALE > 1u && upscaled_source) {
++    if (!BASE_SAMPLES && SCALE > 1u && upscaled_source) {
+         return sample_upscaled(s, uin, vin);
+     }

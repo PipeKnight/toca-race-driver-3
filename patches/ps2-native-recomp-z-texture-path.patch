@@ -70,13 +70,12 @@
 +    if (g_parallel_clut) std::fprintf(stderr, "[gpu] Parallel palette loads (PS2_PARALLEL_CLUT=0 restores serial loads)\n");
      g_cache_copy.assign(kCacheWords, 0);
      g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
-@@ -2712,5 +2761,5 @@
+@@ -2712,4 +2761,4 @@
          cd.layout = g_pipeline_layout;
          cd.compute.module = module;
 -        cd.compute.entryPoint = view(kEntryPoints[entry]);
 +        cd.compute.entryPoint = view(entry == kLoadClut && g_parallel_clut ? "load_clut_parallel" : kEntryPoints[entry]);
          // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
-         WGPUConstantEntry constants[5];
 --- a/runtime/src/gs/gpu/gs.wgsl
 +++ b/runtime/src/gs/gpu/gs.wgsl
 @@ -404,4 +404,48 @@
