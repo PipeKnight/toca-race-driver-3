@@ -84,6 +84,7 @@
         'ps2-native-recomp-v0.0.5-disc-reader-only.patch'
         'ps2-native-recomp-v0.0.5-vu1-setup-drain.patch'
         'ps2-native-recomp-z-wide-camera.patch'
+        'ps2-native-recomp-z-window-cadence.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

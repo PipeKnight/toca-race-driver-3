@@ -4,6 +4,8 @@ import argparse
 import json
 import msvcrt
 import os
+import re
+import statistics
 import runpy
 import subprocess
 import sys
@@ -87,6 +89,85 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
               file=sys.stderr)
 
 
+def report_video(log_path, requested):
+    """Emit only known fields to launchers that collect console output."""
+    # Do not forward arbitrary log lines, arguments, file paths or environment values.
+    fields = {}
+    if requested in ("1", "2", "3", "4", "auto"):
+        fields["requested-scale"] = requested
+    patterns = (
+        ("window", rb"\[video\] requested [0-9]+x[0-9]+, SDL ([0-9]{1,5}x[0-9]{1,5}), .*"),
+        ("viewport", rb"\[video\] surface [0-9]+x[0-9]+, viewport ([0-9.]{3,10}x[0-9.]{3,10}) at [0-9.,-]+, aspect (4:3|16:9|wide-camera)"),
+        ("render", rb"\[video\] render ([1-4]x) ([0-9]{1,5}x[0-9]{1,5})"),
+        ("api", rb"\[gpu\] graphics API: (Vulkan|Direct3D 12|D3D12|DX12|Metal|OpenGL)(?: .*)?"),
+        ("auto-start", rb"\[video\] Auto scale starts at (2x)"),
+        ("observed-switch", rb"\[gpu\] resolution scale switched to ([1-4]x)"),
+        ("queue-error", rb"\[queue\] Startup (failed)\. Free some memory and restart the game\."),
+        ("audio-dry", rb"\[audio\] the device got .*? the queue ran dry ([0-9]{1,9}) times? .*"),
+    )
+    try:
+        # Keep post-run I/O bounded even for long sessions and verbose diagnostics.
+        with log_path.open("rb") as stream:
+            first = stream.read(65536)
+            if len(first) == 65536:
+                size = stream.seek(0, 2)
+                stream.seek(max(65536, size - 65536))
+                if size > 131072:
+                    first = first.rpartition(b"\n")[0] + b"\n"
+                    stream.seek(-1, 1)
+                    if stream.read(1) != b"\n":
+                        stream.readline(65536)
+                first += stream.read(65536)
+    except OSError:
+        return
+    # Restrict the summary to one observed resolution per scale.
+    # Each entry describes sampled display updates, independent of animation FPS.
+    cadence = {}
+    for line in first.splitlines():
+        if not line.startswith((b"[video]", b"[gpu]", b"[audio]", b"[queue]")) or len(line) > 512:
+            continue
+        rate = re.fullmatch(
+            rb"\[video\] cadence (50|60)Hz ([1-4]x) ([1-9][0-9]{0,4}x[1-9][0-9]{0,4}) ([0-9]{1,3}\.[0-9])", line)
+        if rate:
+            hz, scale, size, observed = (item.decode("ascii") for item in rate.groups())
+            if scale not in cadence or cadence[scale][:2] != (hz, size):
+                cadence[scale] = (hz, size, [])
+            cadence[scale][2].append(float(observed))
+            continue
+        for key, pattern in patterns:
+            match = re.fullmatch(pattern, line)
+            if match:
+                fields[key] = "/".join(item.decode("ascii") for item in match.groups())
+                break
+    for scale, (hz, size, samples) in sorted(cadence.items()):
+        median = statistics.median(samples)
+        fields[f"refresh-{scale}"] = f"{size}/{median:.1f}of{hz}Hz/n={len(samples)}"
+    if fields:
+        try:
+            print("[report] " + " ".join(f"{key}={value}" for key, value in fields.items()), flush=True)
+        except OSError:
+            pass  # A closed launcher console must not change the runner status.
+
+
+def runner_logs(data):
+    """Snapshot native logs without guessing the session by timestamp."""
+    try:
+        return {p for p in (data / "logs").glob("ps2run_*.log")
+                if not p.is_symlink() and p.is_file()}
+    except OSError:
+        return None
+
+
+def report_new_session(data, before, env):
+    after = runner_logs(data)
+    if before is None or after is None:
+        return
+    created = after - before
+    if len(created) == 1:
+        requested = "auto" if env.get("PS2_AUTO_SCALE") == "1" else env.get("PS2_SCALE")
+        report_video(created.pop(), requested)
+
+
 def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
     data = args.DataDirectory
     temp = data / 'temp'
@@ -129,7 +210,10 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
         env['PS2_TOCA_EFU_TIMING'] = '1'
     if env.get('RECOMPLAUNCHER') == '1' and not env.get('PS2_RECORD'):
         env['PS2_RECORD'] = '0'
-    return subprocess.run(command, cwd=data, env=env, check=False).returncode
+    before = runner_logs(data)
+    status = subprocess.run(command, cwd=data, env=env, check=False).returncode
+    report_new_session(data, before, env)
+    return status
 
 
 def main():
