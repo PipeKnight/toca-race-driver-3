@@ -48,6 +48,12 @@ See the [calibration guide](docs/wheel.md) for separate USB pedals, shared axes 
 
 In RecompLauncher, choose **Controller layout → Racing triggers**, or launch with `--controller-layout racing-triggers`. The right trigger sends pressure to PS2 Cross and the left trigger sends pressure to PS2 Square. The original face buttons still work at full pressure. The game must use Cross and Square for acceleration and braking to use this preset. The classic layout maps the physical triggers to PS2 L2 and R2. With the racing layout, the keyboard can still send L2 and R2. This preset uses analog triggers on SDL-compatible controllers.
 
+## Checking the render size
+
+After rebuilding the Windows runner from this source, check the window title during gameplay. The GPU path shows the active multiplier and the size of the image it generates before fitting it to the window. For example, `2x 1024x896` means the game supplied a 512 by 448 picture. The title samples the renderer about once a second. A brief transition can occur between samples.
+
+The window dimensions, the picture aspect ratio and the internal render scale are independent. Changing the output size alone cannot widen the camera view. When reporting a display issue, include the title reading, the scene and whether you used Auto. Remove personal paths before sharing logs.
+
 ## Auto Scale
 
 Select **Auto (2x to 1x on next launch)** under Internal resolution, or run with `--render-scale auto`. The first run uses 2x. The renderer measures consecutive one-second windows against the disc's 50 or 60 Hz target. If both medians exceed the frame budget by more than 3%, Auto selects 1x for future launches. Gaps over 100 ms reset the measurement.
