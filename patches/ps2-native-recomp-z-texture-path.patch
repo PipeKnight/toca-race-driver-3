@@ -1,30 +1,130 @@
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -2640,5 +2640,26 @@
+@@ -102,4 +102,5 @@
+ bool g_rendered[512] = {};
+ bool g_decode = true;
++bool g_parallel_clut = false;
+ std::uint64_t g_params_size = 0, g_data_size = 0;
+ WGPUBindGroupLayout g_layout = nullptr;
+@@ -1177,6 +1178,32 @@
+         }
+         const std::size_t before = g_commands.size();
+-        if (clut) g_commands.push_back({kLoadClut, 1, 1, push_params({offset, count})});
+-        else dispatch_linear(kUpload, total, push_params({offset, count, total}));
++        if (clut && g_parallel_clut) {
++            // A run has only palette reads. Its source pixels remain unchanged
++            // until the next command. Store the last writer of each 16-entry
++            // bank so workgroups can start independently at chunk boundaries.
++            constexpr std::uint32_t chunk = 4;
++            const auto groups = (count + chunk - 1) / chunk;
++            constexpr std::uint32_t banks = kClutEntries / 16;
++            const auto prefix = static_cast<std::uint32_t>(g_arena.size());
++            auto *out = groups > 1 ? g_arena.grow((groups - 1) * banks) : nullptr;
++            std::array<std::uint32_t, banks> writers;
++            writers.fill(~0u);
++            for (std::uint32_t n = 0; n < count; ++n) {
++                const auto at = offset + n * 12;
++                auto *rec = g_arena.data() + at;
++                rec[10] = rec[4] ? rec[5] * 16u : rec[6] ? 0u : (rec[5] & 15u) * 16u;
++                rec[11] = rec[6] ? 256u : 16u;
++                if (groups == 1) continue;
++                for (std::uint32_t b = 0; b < rec[11] / 16; ++b)
++                    writers[(rec[10] / 16 + b) % banks] = at;
++                if ((n + 1) % chunk == 0 && n + 1 < count)
++                    out = std::copy(writers.begin(), writers.end(), out);
++            }
++            g_commands.push_back({kLoadClut, groups, 1, push_params({offset, count, prefix, chunk})});
++        } else if (clut) {
++            g_commands.push_back({kLoadClut, 1, 1, push_params({offset, count})});
++        } else {
++            dispatch_linear(kUpload, total, push_params({offset, count, total}));
++        }
+         if (g_bench.capturing && hw::enabled() && g_commands.size() > before) {
+             Range both;
+@@ -2640,5 +2667,27 @@
      g_cache = make_buffer(static_cast<std::uint64_t>(kCacheWords) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
      g_decoded = make_buffer(static_cast<std::uint64_t>(kDecodedWords) * 4, WGPUBufferUsage_Storage);
 -    if (const char *decode = std::getenv("PS2_DECODE")) g_decode = std::atoi(decode) != 0;
-+    // This backend rebuilds its texture cache every frame. At native
-+    // resolution the extra decode pass can cost more than direct sampling.
-+    // Re-evaluate the default on every device or scale change.
++    // This backend rebuilds its texture cache every frame. Re-evaluate the
++    // sampling and palette defaults on each device or scale change.
 +    g_decode = true;
-+    if (const char *decode = std::getenv("PS2_DECODE")) {
-+        g_decode = std::atoi(decode) != 0;
-+    }
++    g_parallel_clut = false;
 +#ifdef _WIN32
-+    else if (g_scale == 1 && !hw::enabled()) {
++    if (g_scale == 1 && !hw::enabled()) {
 +        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
 +        if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
-+            const bool direct = info.vendorID == 0x8086 &&
-+                                info.adapterType == WGPUAdapterType_IntegratedGPU &&
-+                                info.backendType == WGPUBackendType_Vulkan;
++            const bool integrated = info.vendorID == 0x8086 &&
++                                    info.adapterType == WGPUAdapterType_IntegratedGPU &&
++                                    (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12);
 +            wgpuAdapterInfoFreeMembers(info);
-+            if (direct) {
-+                g_decode = false;
-+                std::fprintf(stderr, "[gpu] Native Intel Vulkan direct texture sampling (PS2_DECODE=1 restores predecode)\n");
-+            }
++            g_decode = !integrated;
++            // A custom shader may only provide the original load_clut entry.
++            g_parallel_clut = integrated && !std::getenv("PS2_GS_SHADER") && os::env("PS2_PARALLEL_CLUT") != "0";
 +        }
 +    }
 +#endif
++    if (const char *decode = std::getenv("PS2_DECODE")) {
++        g_decode = std::atoi(decode) != 0;
++    }
++    if (!g_decode) std::fprintf(stderr, "[gpu] Direct texture sampling (PS2_DECODE=1 restores predecode)\n");
++    if (g_parallel_clut) std::fprintf(stderr, "[gpu] Parallel palette loads (PS2_PARALLEL_CLUT=0 restores serial loads)\n");
      g_cache_copy.assign(kCacheWords, 0);
      g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
+@@ -2712,5 +2761,5 @@
+         cd.layout = g_pipeline_layout;
+         cd.compute.module = module;
+-        cd.compute.entryPoint = view(kEntryPoints[entry]);
++        cd.compute.entryPoint = view(entry == kLoadClut && g_parallel_clut ? "load_clut_parallel" : kEntryPoints[entry]);
+         // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
+         WGPUConstantEntry constants[5];
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -404,4 +404,48 @@
+         }
+         storageBarrier();
++    }
++}
++
++// A load replaces 16 or 256 consecutive entries, wrapping within 512.
++fn palette_read(r: u32, slot: u32) -> u32 {
++    let i = (slot - data[r + 10u]) & 511u;
++    let cbp = data[r + 2u];
++    let cpsm = data[r + 3u];
++    if (data[r + 4u] != 0u) {
++        return read_pixel(cpsm, cbp, data[r + 7u], data[r + 8u] * 16u + i, data[r + 9u]);
++    }
++    if (data[r + 6u] == 0u) {
++        return read_pixel(cpsm, cbp, 1u, i & 7u, i >> 3u);
++    }
++    let j = (i & ~0x18u) | ((i & 0x08u) << 1u) | ((i & 0x10u) >> 1u);
++    return read_pixel(cpsm, cbp, 1u, j & 15u, j >> 4u);
++}
++
++@compute @workgroup_size(256)
++fn load_clut_parallel(@builtin(local_invocation_index) k: u32, @builtin(workgroup_id) id: vec3<u32>) {
++    let first = prm(0u);
++    let src = data[first] * CLUT_ENTRIES;
++    var low = clut[src + k];
++    var high = clut[src + k + 256u];
++    let begin = id.x * prm(3u);
++    let end = min(begin + prm(3u), prm(1u));
++    if (id.x > 0u) {
++        let bank = prm(2u) + (id.x - 1u) * 32u + k / 16u;
++        let l = data[bank];
++        let h = data[bank + 16u];
++        if (l != 0xFFFFFFFFu) { low = palette_read(l, k); }
++        if (h != 0xFFFFFFFFu) { high = palette_read(h, k + 256u); }
++    }
++    // A lane owns the same pair of entries in every destination slot.
++    for (var n = begin; n < end; n++) {
++        let r = first + n * 12u;
++        let dst = data[r + 1u] * CLUT_ENTRIES;
++        let delta = (k - data[r + 10u]) & 511u;
++        if ((delta & 255u) < data[r + 11u]) {
++            let v = palette_read(r, k + (delta & 256u));
++            if (delta < 256u) { low = v; } else { high = v; }
++        }
++        clut[dst + k] = low;
++        clut[dst + k + 256u] = high;
+     }
+ }
