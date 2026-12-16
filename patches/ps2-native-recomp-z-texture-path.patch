@@ -1,0 +1,30 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -2640,5 +2640,26 @@
+     g_cache = make_buffer(static_cast<std::uint64_t>(kCacheWords) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
+     g_decoded = make_buffer(static_cast<std::uint64_t>(kDecodedWords) * 4, WGPUBufferUsage_Storage);
+-    if (const char *decode = std::getenv("PS2_DECODE")) g_decode = std::atoi(decode) != 0;
++    // This backend rebuilds its texture cache every frame. At native
++    // resolution the extra decode pass can cost more than direct sampling.
++    // Re-evaluate the default on every device or scale change.
++    g_decode = true;
++    if (const char *decode = std::getenv("PS2_DECODE")) {
++        g_decode = std::atoi(decode) != 0;
++    }
++#ifdef _WIN32
++    else if (g_scale == 1 && !hw::enabled()) {
++        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++        if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
++            const bool direct = info.vendorID == 0x8086 &&
++                                info.adapterType == WGPUAdapterType_IntegratedGPU &&
++                                info.backendType == WGPUBackendType_Vulkan;
++            wgpuAdapterInfoFreeMembers(info);
++            if (direct) {
++                g_decode = false;
++                std::fprintf(stderr, "[gpu] Native Intel Vulkan direct texture sampling (PS2_DECODE=1 restores predecode)\n");
++            }
++        }
++    }
++#endif
+     g_cache_copy.assign(kCacheWords, 0);
+     g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
