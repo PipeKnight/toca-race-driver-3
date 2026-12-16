@@ -50,12 +50,12 @@
 +    g_decode = true;
 +    g_parallel_clut = false;
 +#ifdef _WIN32
-+    if (g_scale == 1 && !hw::enabled()) {
++    if ((g_scale == 1 || g_scale == 2) && !hw::enabled()) {
 +        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
 +        if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
 +            const bool integrated = info.vendorID == 0x8086 &&
 +                                    info.adapterType == WGPUAdapterType_IntegratedGPU &&
-+                                    (info.backendType == WGPUBackendType_Vulkan || info.backendType == WGPUBackendType_D3D12);
++                                    (info.backendType == WGPUBackendType_D3D12 || (g_scale == 1 && info.backendType == WGPUBackendType_Vulkan));
 +            wgpuAdapterInfoFreeMembers(info);
 +            g_decode = !integrated;
 +            // A custom shader may only provide the original load_clut entry.

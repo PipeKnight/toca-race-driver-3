@@ -1,15 +1,21 @@
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -771,4 +771,50 @@
+@@ -771,4 +771,57 @@
  } g_spans;
  
 +static bool g_native_spans = false;
 +
-+// Clip a row of native sample centers against each triangle half-plane.
++// Clip a row of sample centers against each triangle half-plane.
 +// Only accept 12.4 coordinates in a small range where every edge product
 +// is an exact float. Keep the original bounds for all other primitives.
 +static bool native_spans(const std::uint32_t *rec, int x0, int y0, int x1, int y1, std::uint16_t prim) {
 +    if (x1 < x0 || y1 < y0 || x1 - x0 > 255 || y1 - y0 > 255) return false;
++    // A tile spans whole guest pixels at both supported scales. At 2x
++    // the shader samples the integer and half-integer coordinates. Taking
++    // the best of both for each edge also covers rectangle edges evaluated
++    // at the original pixel center. Keep both products exact in binary32.
++    const int scale = static_cast<int>(g_scale);
++    const int extra = scale == 2 ? 8 : 0;
 +    const float inv = u2f(rec[10]);
 +    if (!(std::fabs(inv) >= 1e-8f && std::fabs(inv) <= 256.0f)) return false;
 +    const int winding = inv < 0 ? -1 : 1;
@@ -17,13 +23,13 @@
 +    for (int i = 0; i < 3; ++i) {
 +        const float u = u2f(rec[4 + 2 * i]) * 16;
 +        const float v = u2f(rec[5 + 2 * i]) * 16;
-+        if (!(u >= x1 * 16 - 4095 && u <= x0 * 16 + 4095 &&
-+              v >= y1 * 16 - 4095 && v <= y0 * 16 + 4095)) return false;
++        if (!(u >= x1 * 16 + extra - 4095 && u <= x0 * 16 + 4095 &&
++              v >= y1 * 16 + extra - 4095 && v <= y0 * 16 + 4095)) return false;
 +        x[i] = static_cast<int>(u);
 +        y[i] = static_cast<int>(v);
 +        if (x[i] != u || y[i] != v) return false;
 +    }
-+    const int tile = g_tile;
++    const int tile = g_tile / scale;
 +    for (int row = y0 / tile; row <= y1 / tile; ++row) {
 +        const int low = std::max(y0, row * tile);
 +        const int high = std::min(y1, row * tile + tile - 1);
@@ -34,7 +40,8 @@
 +            const int dy = (x[b] - x[a]) * winding;
 +            const int best_y = dy < 0 ? low : high;
 +            const int bias = ((rec[27] >> i) & 1u) ? 0 : 1;
-+            const int edge = dx * (left * 16 - x[a]) + dy * (best_y * 16 - y[a]) - bias;
++            const int edge = dx * (left * 16 - x[a]) + dy * (best_y * 16 - y[a]) - bias
++                           + extra * (std::max(dx, 0) + std::max(dy, 0));
 +            const int step = dx * 16;
 +            if (edge < 0) {
 +                if (step <= 0 || edge + step * (right - left) < 0) { right = left - 1; break; }
@@ -51,19 +58,19 @@
 +
  void add_spans(const std::uint32_t *rec, std::uint32_t lo, std::uint32_t hi, std::uint16_t prim) {
      const int sc = static_cast<int>(g_scale);
-@@ -776,4 +822,6 @@
+@@ -776,4 +829,6 @@
      const int tx1 = (static_cast<int>(hi & 0xFFFFu) * sc + sc - 1) / g_tile, ty1 = (static_cast<int>(hi >> 16) * sc + sc - 1) / g_tile;
      g_spans.ensure(static_cast<std::size_t>(std::max(ty1 - ty0 + 1, 0)));  // at most one span per tile row
-+    if (g_native_spans && sc == 1 && (rec[1] & kKindMask) == 0 &&
++    if (g_native_spans && (sc == 1 || sc == 2) && (rec[1] & kKindMask) == 0 &&
 +        native_spans(rec, lo & 0xFFFFu, lo >> 16, hi & 0xFFFFu, hi >> 16, prim)) return;
      const auto whole = [&] {
          for (int ty = ty0; ty <= ty1; ++ty) g_spans.push_back({static_cast<std::int16_t>(ty), static_cast<std::int16_t>(tx0), static_cast<std::int16_t>(tx1), prim});
-@@ -2698,4 +2746,17 @@
+@@ -2698,4 +2753,17 @@
      g_copy_words = (1u << 20) * g_scale * g_scale;
      if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
 +    g_native_spans = false;
 +#ifdef _WIN32
-+    if (g_scale == 1 && !hw::enabled() && os::env("PS2_GS_SHADER").empty() &&
++    if ((g_scale == 1 || g_scale == 2) && !hw::enabled() && os::env("PS2_GS_SHADER").empty() &&
 +        os::env("PS2_NATIVE_SPANS") != "0") {
 +        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
 +        if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
