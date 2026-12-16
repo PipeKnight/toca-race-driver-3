@@ -42,6 +42,7 @@
         'ps2-native-recomp-z-batch-base-sprites.patch'
         'ps2-native-recomp-z-texture-path.patch'
         'ps2-native-recomp-z-plain-textures.patch'
+        'ps2-native-recomp-z-native-spans.patch'
         'ps2-native-recomp-z-sdl-present.patch'
         'ps2-native-recomp-toca-auto-scale.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd.patch'
