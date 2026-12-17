@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.9
+
+Double-click TocaRecomp-Windows-x64.exe to select an ISO or CHD. The standalone launcher remembers the image after a successful session and opens the picker again if the file moves. Command-line and Easy Setup launches keep their existing behavior.
+
+The window title now shows the guest refresh target. Windows launcher reports group measured refresh rates by internal render size. A refresh can repeat an animation frame.
+
 ## Checking FPS and internal resolution
 
 In windowed mode, compare fixed 1x and 2x on the same stretch of road.

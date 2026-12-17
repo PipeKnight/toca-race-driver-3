@@ -16,7 +16,7 @@ For v1.0.8 open PowerShell in the folder containing the downloaded EXE and run t
 
 Use the same command to play again. RecompLauncher supplies the path automatically.
 
-The development build also accepts a double-click. Pick an ISO or CHD once. A successful standalone run remembers the image in `disc-path.txt` beside the EXE by default. To switch discs, pass `--disc` with the new path or rename `disc-path.txt` to bring back the picker. Cancelling leaves the memory card untouched.
+Starting with v1.0.9, you can also double-click the EXE. Pick an ISO or CHD once. A successful standalone run remembers the image in `disc-path.txt` beside the EXE by default. To switch discs, pass `--disc` with the new path or rename `disc-path.txt` to bring back the picker. Cancelling leaves the memory card untouched.
 
 ## Build the package
 
