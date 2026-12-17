@@ -231,12 +231,18 @@ jobs:
         with:
           name: windows-release-candidate
           path: candidate
-      - name: Attest the verified portable EXE and Easy Setup ZIP
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: linux-release
+          path: linux
+      - name: Attest the verified Windows and Linux packages
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
           subject-path: |
             candidate/TocaRecomp-Windows-x64.exe
             candidate/TocaRecomp-v*-Windows-x64.zip
+            linux/*.AppImage
+            linux/*.tar.gz
 
   macos:
     if: github.event_name == 'workflow_dispatch'
