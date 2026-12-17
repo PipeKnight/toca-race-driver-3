@@ -1,8 +1,8 @@
 --- a/recomp/codegen.cpp
 +++ b/recomp/codegen.cpp
-@@ -214,7 +214,12 @@
+@@ -216,7 +216,12 @@
          label_after_slots();
- 
+
          out_.str({});
 -        out_ << "#include \"units.hpp\"\n\nnamespace gen {\n\nusing namespace ps2;\n\n";
 +        const bool track_hooks = !relocatable_ && !options_.live_stamp &&
@@ -14,7 +14,7 @@
          out_ << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
          std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
          for (const auto &[a, id] : ids_[u]) dense[(a - base_) >> 2] = id;
-@@ -246,6 +251,15 @@
+@@ -248,6 +253,15 @@
              }
              if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
              const Insn i = at(a);
@@ -29,10 +29,26 @@
 +            }
              const Flow fl = flow(i.op);
              if (fl == Flow::None) {
-                 if (const auto t = options_.toggles.find(a); t != options_.toggles.end()) toggled(i, t->second);
+                 if (const auto t = options_.toggles.find(a); t != options_.toggles.end()) {
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
-@@ -30,6 +30,11 @@
+@@ -1,6 +1,7 @@
+ #pragma once
+
+ #include <cstddef>
++#include <cstdio>
+ #include <cstdio>
+ #include <cstdint>
+ #include <functional>
+@@ -26,10 +27,19 @@
+ #ifdef PS2_DVD_CHD
+ bool write_dvd_chd(const std::string &path, std::FILE *output);
+ #endif
++bool write_dvd_folder(const std::string &path, std::FILE *output);
++#ifdef PS2_DVD_CHD
++bool write_dvd_chd(const std::string &path, std::FILE *output);
++#endif
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
  bool is_open();
  bool read(std::uint32_t sector, std::uint32_t count, void *out);
  bool ready(std::uint32_t sector, std::uint32_t count);
@@ -41,33 +57,32 @@
 +bool road_america_enabled();
 +void road_america_path(std::uint32_t address);
 +std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch);
- std::optional<Entry> find(const std::string &path);
+ std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
+ std::optional<Entry> find(const std::string &path, int layer);  // sceCdLayerSearchFile: layer 1's entry when it has one
  std::uint32_t layer1_start();
- std::uint64_t sector_count();
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
  #include "ps2/disc.hpp"
+ #include "ps2/disc_bundle.hpp"
  #include "ps2/hitch.hpp"
 +#include "ps2/memory.hpp"
  #include "ps2/os.hpp"
+ #include "disc_folder.hpp"
  #include "load_stats.hpp"
- #include "toca_dvd_directory.hpp"
-@@ -8,6 +9,8 @@
+@@ -10,6 +11,8 @@
  #endif
- 
+
  #include <algorithm>
 +#include <array>
 +#include <atomic>
  #include <cctype>
  #include <cstdio>
  #include <cstring>
-@@ -36,6 +39,89 @@
- std::string upper(std::string s) {
-     for (char &c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+@@ -47,6 +50,89 @@
      return s;
-+}
-+
+ }
+
 +struct RoadAmericaMember {
 +    const char *name;
 +    std::uint32_t sector;
@@ -149,18 +164,20 @@
 +        if (i >= 2 && first == offset)
 +            std::fprintf(stderr, "[road-america] loading %s for tqa1\n", road_america_members[i].name);
 +    }
- }
- 
++}
++
  // The image is untrusted (a damaged rip, or a crafted file): a directory that cannot be right is left out with one line, never
-@@ -174,6 +260,7 @@
+ // read past its buffer. No real directory is near this size (a record is at least 34 bytes: 16 MiB is half a million names).
+ constexpr std::uint32_t kMaxDirectory = 16u << 20;
+@@ -189,6 +275,7 @@
  #endif
- 
+
  bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
 +    g_road_america.reset();
      g_reader = std::move(reader);
      g_probe = std::move(probe);
      g_size = size;
-@@ -195,11 +282,46 @@
+@@ -213,11 +300,46 @@
      std::fprintf(stderr, "[disc] %s: %zu files, %llu sectors, layer 1 at %u\n", name.c_str(), g_index.size(),
                   static_cast<unsigned long long>(g_size / kSector), g_layer1);
      g_indexed = true;
@@ -168,7 +185,7 @@
      if (!os::env("PS2_DISC_CHECK").empty()) self_check();
      return true;
  }
- 
+
  bool is_open() { return static_cast<bool>(g_reader); }
 +
 +void set_road_america_directory(const std::string &folder) { g_road_america_directory = folder; }
@@ -204,10 +221,10 @@
 +    std::memcpy(g_ram + scratch + pos, "osc1", 4);
 +    return scratch;
 +}
- 
+
  bool read(std::uint32_t sector, std::uint32_t count, void *out) {
      if (!g_reader) return false;
-@@ -213,6 +335,7 @@
+@@ -231,6 +353,7 @@
          if (ms > hitch::threshold_ms() / 3) std::fprintf(stderr, "[hitch] disc read of %u sectors at sector %u (%.1f MB) took %.1f ms\n", count, sector, want / 1048576.0, ms);
      }
      if (got < want) std::memset(static_cast<std::uint8_t *>(out) + got, 0, want - got);
@@ -217,7 +234,7 @@
      // zeros, which would otherwise go unnoticed). PS2_TRACE_DISC=1 prints every read in layer 1 and past the 4 GiB line.
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -105,7 +105,8 @@
+@@ -117,7 +117,8 @@
                   "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
                   "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
                   "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--patches file]\n"
@@ -226,17 +243,17 @@
 +                 "              [--road-america dir]\n");
      return 2;
  }
- 
-@@ -841,7 +842,7 @@
+
+@@ -831,7 +832,7 @@
  #endif
-     std::vector<std::string> args{argv[1]};
+     std::vector<std::string> args{from_disc ? std::string() : std::string(argv[1])};
      [[maybe_unused]] bool window = false, fullscreen = false;
 -    std::string load_path, given_game_dir;
 +    std::string load_path, given_game_dir, road_america_directory;
      bool no_record = false;
      ps2::g_options.disc_program = from_disc;
      for (int i = 0; i < argc; ++i) {
-@@ -871,6 +872,7 @@
+@@ -861,6 +862,7 @@
          else if (a == "--trace-threads") ps2::g_options.trace_threads = true;
          else if (a == "--disc" && i + 1 < argc) ps2::g_options.disc_path = argv[++i];
          else if (a == "--game-dir" && i + 1 < argc) given_game_dir = argv[++i];
@@ -244,10 +261,10 @@
          else if (a == "--memcard" && i + 1 < argc) ps2::g_options.memcard_path = argv[++i];
          else if (a == "--trace-iop") ps2::g_options.trace_iop_modules = true;
          else if (a == "--trace-iop-hle") ps2::g_options.trace_iop_hle = true;
-@@ -912,6 +914,8 @@
+@@ -905,6 +907,8 @@
          std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
          ps2::g_options.frame_capture_frames.end());
- 
+
 +    if (!road_america_directory.empty() && !from_disc) return usage();
 +    ps2::disc::set_road_america_directory(road_america_directory);
      std::string program_location = program;

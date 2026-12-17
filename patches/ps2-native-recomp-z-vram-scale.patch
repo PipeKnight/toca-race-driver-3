@@ -1,0 +1,141 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -3379,4 +3379,40 @@
+     return wgpuDeviceCreateBuffer(g_device, &d);
+ }
++
++// Creating new backing storage during a live switch can stall the driver.
++// Reserve one native set (4 + 8 + 4 MiB) while the device is starting up.
++// Keep the original buffer sizes and usage flags, including scratch bounds.
++struct NativeBuffers {
++    WGPUBuffer vram{}, scratch{}, readback{};
++
++    void clear() {
++        if (vram) wgpuBufferRelease(vram);
++        if (scratch) wgpuBufferRelease(scratch);
++        if (readback) wgpuBufferRelease(readback);
++        *this = {};
++    }
++
++    void prepare() {
++        vram = make_buffer(kMemorySize, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
++        scratch = make_buffer(2ull * kMemorySize, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
++        readback = make_buffer(kMemorySize, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++        if (!vram || !scratch || !readback) clear();
++        else std::fprintf(stderr, "[gpu] Reserved native buffers for Auto Scale\n");
++    }
++
++    bool take(bool on_device) {
++        if (!on_device || !vram) {
++            clear();
++            return false;
++        }
++        g_vram = vram;
++        g_scratch = scratch;
++        g_readback = readback;
++        *this = {};
++        std::fprintf(stderr, "[gpu] Used reserved native buffers\n");
++        return true;
++    }
++};
++static NativeBuffers native_buffers;
+
+ WGPUBindGroup make_group(WGPUBuffer params, WGPUBuffer data) {
+@@ -5013,4 +5049,12 @@
+     g_cache_copy.assign(kCacheWords, 0);
+     g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++    native_buffers.clear();
++#ifdef _WIN32
++    if (g_scale == 2 && g_prime_startup_uploads && !hw::enabled() && !hwcache::g_on &&
++        !g_bench.configured && !stat::g_on && !g_tex_overrides_enabled && !g_tex_dump_enabled &&
++        os::env("PS2_AUTO_SCALE") == "1" && os::env("PS2_GS_SHADER").empty() &&
++        os::env("PS2_GPU_SCALE_COPY") != "0" && os::env("PS2_GPU_PRIME_NATIVE") != "0")
++        native_buffers.prepare();
++#endif
+     if (g_timestamps) {
+         WGPUQuerySetDescriptor qd = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+@@ -6259,7 +6303,32 @@
+     }
+     if (g_pending.busy) finish_download(g_pending.serial);
+-    std::vector<std::uint32_t> base_vram(kMemorySize / 4);
+-    download(reinterpret_cast<std::uint8_t *>(base_vram.data()), 0, kMemorySize);
+-    wait_idle();
++    bool on_device = false;
++#ifdef _WIN32
++    if (new_scale == 1 && g_scale == 2 && native_programs.ready && g_vendor_id == 0x8086 &&
++        !stat::g_on && !g_tex_overrides_enabled && !g_tex_dump_enabled &&
++        os::env("PS2_GPU_SCALE_COPY") != "0") {
++        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
++        if (wgpuAdapterGetInfo(g_adapter, &info) == WGPUStatus_Success) {
++            on_device = (info.backendType == WGPUBackendType_D3D12 || info.backendType == WGPUBackendType_Vulkan) &&
++                        info.adapterType == WGPUAdapterType_IntegratedGPU;
++            wgpuAdapterInfoFreeMembers(info);
++        }
++    }
++#endif
++    std::vector<std::uint32_t> base_vram;
++    WGPUBuffer resolved = nullptr;
++    if (on_device) {
++        // Resolve exactly as download() would. Retain the old scratch buffer
++        // until its contents have been queued for the new native VRAM.
++        flush_all();
++        dispatch_linear(kResolve, kMemorySize / 4, push_params({0}));
++        submit();
++        post::drain();
++        resolved = g_scratch;
++    } else {
++        base_vram.resize(kMemorySize / 4);
++        download(reinterpret_cast<std::uint8_t *>(base_vram.data()), 0, kMemorySize);
++        wait_idle();
++    }
+     finish_tiles(false);
+     drop_stream();
+@@ -6274,9 +6343,20 @@
+
+     if (g_vram) wgpuBufferRelease(g_vram);
+-    if (g_scratch) wgpuBufferRelease(g_scratch);
++    if (g_scratch && !on_device) wgpuBufferRelease(g_scratch);
++    // Releasing active 2x programs here can block the first native frame.
++    // Park one set after draining submissions. The prepared native set
++    // replaces the empty slots below. A later manual change releases it.
++    static NativePrograms retired;
++    retired.clear();
++    if (on_device && os::env("PS2_GPU_KEEP_PROGRAMS") != "0") {
++        retired.exchange();
++        std::fprintf(stderr, "[gpu] Auto scale retained previous programs\n");
++    }
+     if (g_readback) wgpuBufferRelease(g_readback);
+-    g_vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * g_scale * g_scale, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
+-    g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
+-    g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++    if (!native_buffers.take(on_device)) {
++        g_vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * g_scale * g_scale, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
++        g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
++        g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
++    }
+
+     rebuild_group();
+@@ -6306,5 +6386,15 @@
+
+     g_have_previous = false;
+-    write_state(base_vram, 1, {});
++    if (on_device) {
++        copy_buffer(resolved, 0, g_vram, 0, kMemorySize);
++        wgpuBufferRelease(resolved);
++        // Same invalidation as write_state() for a native image with no CLUT change.
++        ++g_picture_epoch;
++        dec_reset();
++        std::fill(std::begin(g_rendered), std::end(g_rendered), false);
++        std::fprintf(stderr, "[gpu] Auto scale resolved VRAM on device\n");
++    } else {
++        write_state(base_vram, 1, {});
++    }
+     if (g_last_src.width > 0 && g_last_src.height > 0 && g_blit_params) {
+         const std::uint32_t current = field_base(g_field), previous = field_base(g_field + 1);
+@@ -6319,5 +6409,5 @@
+         g_have_previous = true;
+         submit();
+-        wait_idle();
++        if (!on_device) wait_idle();
+     }
+     std::fprintf(stderr, "[gpu] resolution scale switched to %ux\n", g_scale);

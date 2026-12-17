@@ -1,14 +1,14 @@
 @{
-    SetupRevision = 3
+    SetupRevision = 4
     LinuxName = 'TocaRecomp'
     GameTitle = 'TOCA Race Driver 3'
     GameArchive = 'RDH'
     GamePrefix = 'toca'
     Backend = @{
-        File = 'ps2-native-recomp-v0.0.5.zip'
-        Url = 'https://github.com/exoteric33/ps2-native-recomp/releases/download/v0.0.5/ps2-native-recomp-v0.0.5.zip'
-        SHA256 = 'CC2C7478463A967A80D058FEAC9359EFCE74683AEE8805E5E8FA4AD1C8C84CD0'
-        Directory = 'ps2-native-recomp-0.0.5'
+        File = 'ps2-native-recomp-157e1781de61c1b338986a8f6350024838c048f1.zip'
+        Url = 'https://codeload.github.com/exoteric33/ps2-native-recomp/zip/157e1781de61c1b338986a8f6350024838c048f1'
+        SHA256 = '4548F2B3354BB7CD10A42E93B1769AC4D21F69A1F22037F41A8B12A3C146DC4E'
+        Directory = 'ps2-native-recomp-157e1781de61c1b338986a8f6350024838c048f1'
     }
     Chd = @{
         File = 'libchdr-v0.3.0.tar.gz'
@@ -45,14 +45,9 @@
         'ps2-native-recomp-z-readback-limit.patch'
         'ps2-native-recomp-z-exact-gs-reads.patch'
         'ps2-native-recomp-z-batch-base-sprites.patch'
-        'ps2-native-recomp-z-texture-path.patch'
-        'ps2-native-recomp-z-plain-textures.patch'
-        'ps2-native-recomp-z-native-spans.patch'
-        'ps2-native-recomp-z-native-triangles.patch'
         'ps2-native-recomp-z-sdl-present.patch'
         'ps2-native-recomp-racing-key-card.patch'
         'ps2-native-recomp-z-quick-menu-audio.patch'
-        'ps2-native-recomp-toca-auto-scale.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd-setup.patch'
         'ps2-native-recomp-v0.0.5-dvd-folder.patch'
@@ -85,8 +80,16 @@
     SetupPatches = @(
         'ps2-native-recomp-v0.0.5-disc-reader-only.patch'
         'ps2-native-recomp-v0.0.5-vu1-setup-drain.patch'
+        'ps2-native-recomp-z-auto-scale.patch'
+        'ps2-native-recomp-z-sdl-auto-scale.patch'
+        'ps2-native-recomp-z-sustained-load.patch'
+        'ps2-native-recomp-z-sample-spans.patch'
+        'ps2-native-recomp-z-vram-scale.patch'
         'ps2-native-recomp-z-wide-camera.patch'
         'ps2-native-recomp-z-window-cadence.patch'
+        'ps2-native-recomp-z-zz-display-queue.patch'
+        'ps2-native-recomp-z-zz-fifo-overlap.patch'
+        'ps2-native-recomp-z-zzz-vector-and-fields.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

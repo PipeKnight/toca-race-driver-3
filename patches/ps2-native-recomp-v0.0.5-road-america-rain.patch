@@ -1,9 +1,9 @@
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -56,7 +56,13 @@
+@@ -65,7 +65,13 @@
      RoadAmericaMember{"DMA1.JPK", 519440, 3590336, "JPAK", 14},
  };
- 
+
 +constexpr std::array road_america_rain_members{
 +    RoadAmericaMember{"TRACK.JPK", 510880, 1363456, "JPAK", 44},
 +    RoadAmericaMember{"DMA1.JPK", 513312, 3568768, "JPAK", 14},
@@ -12,9 +12,9 @@
  constexpr std::array imported_track_ids{"TQA1", "TQA2", "TQA3"};
 +constexpr unsigned road_america_rain = imported_track_ids.size() + 1;
  constexpr std::array imported_track_folders{"", "tqa2", "tqa3"};
- 
+
  struct RoadAmerica {
-@@ -64,6 +70,7 @@
+@@ -73,6 +79,7 @@
      unsigned courses = 1;
      std::array<std::vector<std::uint8_t>, 2> catalogs;
      std::array<std::array<std::vector<std::uint8_t>, 2>, imported_track_ids.size()> packages;
@@ -22,10 +22,10 @@
      // One selection per reference resource. Zero keeps the stock Oschersleben read.
      std::array<std::atomic_uint, 2> selected{};
  };
-@@ -71,8 +78,8 @@
+@@ -80,8 +87,8 @@
  std::unique_ptr<RoadAmerica> g_road_america;
  std::string g_road_america_directory;
- 
+
 -bool load_track_overlay(const std::filesystem::path &folder, std::size_t index, std::vector<std::uint8_t> &data) {
 -    const auto &member = road_america_members[index];
 +bool load_track_overlay(const std::filesystem::path &folder, const RoadAmericaMember &member,
@@ -33,7 +33,7 @@
      const auto filename = os::utf8(folder / member.name);
      std::FILE *file = os::open(filename, "rb");
      if (!file) {
-@@ -83,9 +90,10 @@
+@@ -92,9 +99,10 @@
      const auto size = std::fread(data.data(), 1, data.size(), file);
      const bool complete = std::fgetc(file) == EOF && !std::ferror(file);
      std::fclose(file);
@@ -46,7 +46,7 @@
          std::fprintf(stderr, "[road-america] invalid add-on member %s\n", filename.c_str());
          return false;
      }
-@@ -104,13 +112,25 @@
+@@ -113,13 +121,25 @@
      mod->archive_sector = archive->sector;
      const auto root = os::path(folder);
      for (std::size_t i = 0; i < mod->catalogs.size(); ++i) {
@@ -74,7 +74,7 @@
          }
      }
      std::fprintf(stderr, "[road-america] enabled (%u imported tracks)\n", mod->courses);
-@@ -237,10 +257,13 @@
+@@ -246,10 +266,13 @@
      for (std::size_t i = 0; i < mod.selected.size(); ++i) {
          const auto selected = mod.selected[i].load();
          if (!selected) continue;
@@ -90,8 +90,8 @@
 +                         imported_track_ids[rain ? 0 : selected - 1], rain ? " (Rain)" : "");
      }
  }
- 
-@@ -426,8 +449,24 @@
+
+@@ -443,8 +466,24 @@
          const auto selected = course == end ? 0u : static_cast<unsigned>(course - imported_track_ids.begin() + 1);
          if (selected || id == "OSC1") {
              const auto suffix = name.substr(12);

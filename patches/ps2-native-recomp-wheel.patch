@@ -221,15 +221,15 @@
 +} // namespace wheel
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -48,6 +48,7 @@
- #include "quickmenu.hpp"
+@@ -50,6 +50,7 @@
+ #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
  #include "ps2/os.hpp"
 +#include "wheel.hpp"
  #include "ps2/video.hpp"
  #include "stretch.hpp"
  #ifdef PS2_GPU
-@@ -167,6 +168,10 @@
+@@ -169,6 +170,10 @@
      std::string title = g_speed_title;
      if (!g_notice_text.empty()) title = g_notice_text + "   |   " + title;
      if (!g_game_title.empty()) title = g_game_title + "   |   " + title;
@@ -240,7 +240,7 @@
      SDL_SetWindowTitle(g_window, title.c_str());
  }
  
-@@ -279,6 +284,7 @@
+@@ -285,6 +290,7 @@
  
  // a new controller takes the first free port, the second one plugs in player 2
  void open_pad(int device) {
@@ -248,7 +248,7 @@
      const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(device);
      for (SDL_GameController *pad : g_pads)
          if (pad && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) == id) return;
-@@ -756,7 +762,8 @@
+@@ -762,7 +768,8 @@
  
  void poll_port(int port) {
      // The racing layout presents the analog triggers as pressure-sensitive face buttons.
@@ -258,9 +258,9 @@
      const std::uint16_t left_trigger = racing ? kSquare : kL2;
      const std::uint16_t right_trigger = racing ? kCross : kR2;
      static bool plugged[2] = {};
-@@ -804,7 +811,8 @@
-         if (rx == 0x80) rx = axis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
-         if (ry == 0x80) ry = axis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
+@@ -808,7 +815,8 @@
+         stick(pad, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY, lx, ly);
+         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
      }
 -    if (g_menu.is_open()) g_block_input[port] = true;
 +    if (port == 0 && wheel::enabled()) wheel::read(pressed, lx, l2, r2);
@@ -268,7 +268,7 @@
      if (g_block_input[port]) {
          if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
          pressed = 0;
-@@ -1317,6 +1325,7 @@
+@@ -1319,6 +1327,7 @@
              ps2::halt("window closed");
              close_menu("the window was closed");  // a game that waits for the menu must go on to see the halt
          }
@@ -276,7 +276,7 @@
          if (menu_event(e)) continue;
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
          // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
-@@ -1830,6 +1839,10 @@
+@@ -1852,6 +1861,10 @@
      if (!script.empty()) load_pad_script(script);
      g_keys_path = ps2::os::env("PS2_KEYS");
      if (g_keys_path.empty()) g_keys_path = ps2::quick_folder("keys.ini");  // next to the memory card, like the quick saves
@@ -287,7 +287,7 @@
      if (const std::string word = ps2::os::env("PS2_LOOK"); !word.empty()) {
          for (int i = 0; i < keymap::kLookCount; ++i)
              if (word == keymap::look_word(i) || word == std::to_string(i)) g_look = i, g_look_forced = true;
-@@ -2114,6 +2127,7 @@
+@@ -2143,6 +2156,7 @@
  #ifdef __APPLE__
      destroy_metal_view();
  #endif
@@ -422,14 +422,3 @@
      pump();
  
      std::printf("port 1 with no controller (the keyboard drives it)\n");
-@@ -228,8 +332,8 @@
-     // until it is closed, and pressing Guide again closes it
-     check(buttons(poll_state(0)) == 0, "Guide/Xbox/PS button: no PS2 button (it has none; it opens the quick menu)");
-     button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);
--    button(0, SDL_CONTROLLER_BUTTON_X, true);  // Cross would select Resume.
-+    button(0, SDL_CONTROLLER_BUTTON_A, true);
-     check(buttons(poll_state(0)) == 0, "quick menu open: the game gets no button");
--    button(0, SDL_CONTROLLER_BUTTON_X, false);
-+    button(0, SDL_CONTROLLER_BUTTON_A, false);
-     button(0, SDL_CONTROLLER_BUTTON_GUIDE, true);
-     button(0, SDL_CONTROLLER_BUTTON_GUIDE, false);

@@ -1,6 +1,6 @@
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -226,10 +226,13 @@
+@@ -264,10 +264,13 @@
  constexpr std::uint32_t dtm_variant_first_sector = 742000;
  constexpr std::uint32_t dtm_variant_event_sector = 81008;
  constexpr std::size_t dtm_variant_event_size = 0x1fe800;
@@ -14,7 +14,7 @@
      std::uint32_t event_archive_sector = 0;
      bool db5_dials = false;
      std::uint64_t previous_gauge_frame = 0;
-@@ -434,6 +437,14 @@
+@@ -472,6 +475,14 @@
          std::fprintf(stderr, "[dtm-mod] invalid DB5 shadow\n");
          return false;
      }
@@ -29,7 +29,7 @@
      constexpr std::string_view dial_version = "DB5DIALS 1\r\n";
      const auto dial_path = root / "db5-dials.ini";
      mod->db5_dials = std::filesystem::exists(dial_path, file_error);
-@@ -557,6 +568,11 @@
+@@ -595,6 +606,11 @@
          const auto &mod = *g_dtm_variant;
          const auto events = std::uint64_t{mod.event_archive_sector + dtm_variant_event_sector} * kSector;
          copy_overlay_range(start, out, got, events, mod.events);

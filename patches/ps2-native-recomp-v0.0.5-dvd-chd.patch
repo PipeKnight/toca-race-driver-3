@@ -1,15 +1,14 @@
-diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -15,6 +15,7 @@
- 
+
  set(PS2_GENERATED "" CACHE PATH "Folder with the C++ generated for a game")
  set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this source tree (scripts/runtime.sh); a game links it instead of compiling the runtime again")
 +set(PS2_LIBCHDR_DIR "" CACHE PATH "Optional libchdr source directory for native DVD CHD support")
- 
- if(WIN32)
-     add_link_options(-static-libgcc -static-libstdc++)
-@@ -112,6 +113,16 @@
+
+ # ps2run.exe with no DLL next to it (SDL2 and winpthread linked in): the single-file pack (scripts/extract_disc.py bundle). The normal Windows build
+ # keeps SDL2.dll beside the program.
+@@ -137,6 +138,16 @@
      target_link_libraries(ps2runtime ${PS2_API} ${CMAKE_DL_LIBS})  # vu_live.cpp loads libraries with dlopen
  endif()
  target_include_directories(ps2runtime ${PS2_API} "${CMAKE_CURRENT_SOURCE_DIR}/runtime/include")
@@ -23,12 +22,12 @@ diff --git a/CMakeLists.txt b/CMakeLists.txt
 +        set_property(SOURCE runtime/src/disc.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
 +    endif()
 +endif()
- 
- # the IOP thread manager tested through a synthetic module, no game needed: ninja ps2thbasetest
+
  if(NOT EMSCRIPTEN)
-@@ -338,6 +349,9 @@
- 
-     add_executable(ps2run host/main.cpp)
+     # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
+@@ -741,6 +752,9 @@
+
+     add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
      target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
 +    if(PS2_LIBCHDR_DIR)
 +        set_property(SOURCE host/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
@@ -36,10 +35,9 @@ diff --git a/CMakeLists.txt b/CMakeLists.txt
      if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
          target_sources(ps2run PRIVATE host/profile.cpp)
          target_compile_definitions(ps2run PRIVATE PS2_PROFILE)
-diff --git a/host/main.cpp b/host/main.cpp
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -780,6 +780,18 @@
+@@ -742,6 +742,18 @@
          argv = utf8_argv.data();
      }
  #endif
@@ -55,15 +53,14 @@ diff --git a/host/main.cpp b/host/main.cpp
 +        return 3;
 +#endif
 +    }
-     if (argc < 2) return usage();
-     const bool from_disc = argv[1][0] == '-';
-     std::string program = from_disc ? std::string() : argv[1];
-diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
+     // A game packed into this very file (tools/ps2_disc_toolkit bundle) starts with no program: the disc comes from
+     // the file itself and the saves go beside it. Any option after the name still works (--frames, --window, ...).
+     ps2::disc::SelfBundleInfo bundle_info;
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
 @@ -1,6 +1,7 @@
  #pragma once
- 
+
  #include <cstddef>
 +#include <cstdio>
  #include <cstdint>
@@ -71,7 +68,7 @@ diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
  #include <optional>
 @@ -21,6 +22,9 @@
  using Probe = std::function<bool(std::uint64_t offset, std::size_t size)>;
- 
+
  bool open(const std::string &path);
 +#ifdef PS2_DVD_CHD
 +bool write_dvd_chd(const std::string &path, std::FILE *output);
@@ -79,17 +76,16 @@ diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
  bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
  bool is_open();
  bool read(std::uint32_t sector, std::uint32_t count, void *out);
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -2,12 +2,16 @@
- #include "ps2/hitch.hpp"
+@@ -4,12 +4,16 @@
  #include "ps2/os.hpp"
+ #include "disc_folder.hpp"
  #include "load_stats.hpp"
 +#ifdef PS2_DVD_CHD
 +#include "dvd_chd.hpp"
 +#endif
- 
+
  #include <algorithm>
  #include <cctype>
  #include <cstdio>
@@ -98,20 +94,28 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +#include <memory>
  #include <set>
  #include <string_view>
- 
-@@ -15,7 +19,6 @@
- 
+
+@@ -17,7 +21,6 @@
+
  namespace {
- 
+
 -std::FILE *g_file = nullptr;
  Reader g_reader;
  Probe g_probe;
  std::uint64_t g_size = 0;
-@@ -97,34 +100,58 @@
+@@ -111,41 +114,59 @@
  }
- 
+
  bool open(const std::string &path) {
+-    if ((path == kBundleSentinel && open_bundle(path)) || open_folder(path) || open_bundle(path)) {
+-        if (g_file) {
+-            std::fclose(g_file);
+-            g_file = nullptr;
+-        }
+-        return true;
+-    }
 -    std::FILE *file = os::open(path, "rb");
++    if (path == kBundleSentinel && open_bundle(path)) return true;
 +#ifdef PS2_DVD_CHD
 +    if (upper(os::utf8(os::path(path).extension())) == ".CHD") {
 +        auto image = std::make_shared<DvdChd>();
@@ -177,11 +181,9 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +    return std::fflush(output) == 0;
 +}
 +#endif
- 
+
  bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
      g_reader = std::move(reader);
-diff --git a/runtime/src/dvd_chd.hpp b/runtime/src/dvd_chd.hpp
-new file mode 100644
 --- /dev/null
 +++ b/runtime/src/dvd_chd.hpp
 @@ -0,0 +1,82 @@

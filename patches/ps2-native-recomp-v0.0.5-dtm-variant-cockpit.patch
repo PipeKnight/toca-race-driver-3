@@ -1,7 +1,6 @@
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -339,13 +339,14 @@
+@@ -349,13 +349,14 @@
              return false;
          }
      }

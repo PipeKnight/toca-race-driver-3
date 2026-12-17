@@ -1,7 +1,6 @@
-diff --git a/runtime/src/iop/spu2.cpp b/runtime/src/iop/spu2.cpp
 --- a/runtime/src/iop/spu2.cpp
 +++ b/runtime/src/iop/spu2.cpp
-@@ -912,9 +912,13 @@
+@@ -1197,9 +1197,13 @@
      s.vec(g_ram);
      for (Core &k : g_cores) {
          s.pod(k.voices);
@@ -16,27 +15,6 @@ diff --git a/runtime/src/iop/spu2.cpp b/runtime/src/iop/spu2.cpp
          s.pod(k.attr);
          s.pod(k.admas);
          s.pod(k.irqa);
-diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
---- a/runtime/src/system.cpp
-+++ b/runtime/src/system.cpp
-@@ -493,7 +493,7 @@
- namespace {
-
- constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
--constexpr std::uint32_t kStateVersion = 10;
-+constexpr std::uint32_t kStateVersion = 11;
-
- std::function<void()> event_action(int id, std::uint64_t at) {
-     if (id == hw::kEventVblank) return vblank;
-@@ -524,6 +524,7 @@
-     // 8 adds the IOP's low-level hardware timers (AllocHardTimer, SetTimerCompare, SetTimerMode) that raise an interrupt;
-     // 9 adds the count of GS FINISH events that wait until the game has cleared CSR.FINISH.
-     // 10 stores the SPU2 envelope visible to register reads before the first mixer update after key-on.
-+    // 11 stores the end flags of ADPCM blocks already buffered by the SPU2.
-     if (version < 4 || version > kStateVersion) throw std::runtime_error("state file from another version");
-     s.set_version(version);
-     s.tag("ee");
-diff --git a/tests/spu2_envx_state.cpp b/tests/spu2_envx_state.cpp
 --- a/tests/spu2_envx_state.cpp
 +++ b/tests/spu2_envx_state.cpp
 @@ -48,6 +48,51 @@
@@ -100,3 +78,47 @@ diff --git a/tests/spu2_envx_state.cpp b/tests/spu2_envx_state.cpp
      std::printf("%d SPU2 checks, %d failed\n", checks, failures);
      return failures != 0;
  }
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -528,7 +528,7 @@
+ namespace {
+
+ constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
+-constexpr std::uint32_t kStateVersion = 11;
++constexpr std::uint32_t kStateVersion = 12;
+
+ std::function<void()> event_action(int id, std::uint64_t at) {
+     if (id == hw::kEventVblank) return vblank;
+@@ -598,8 +598,8 @@
+     // 7 adds the SIF RPC endpoints kept per server (guest servers, their order) and the IOP-to-EE request packet ring (SIF RPC rework, PR #27);
+     // 8 adds the IOP's low-level hardware timers (AllocHardTimer, SetTimerCompare, SetTimerMode) that raise an interrupt;
+     // 9 adds the count of GS FINISH events that wait until the game has cleared CSR.FINISH;
+-    // 10 adds the picture pace's last picture and a hold that is due (kernel.cpp, ps2/pace.hpp).
+-    // 11 preserves a VU0 program waiting for a VI write from the EE.
++    // TOCA checkpoints 10 and 11 store early SPU2 envelopes and buffered block flags.
++    // Version 12 also stores picture pacing and the pending VU0 wait mask.
+     if (version != kStateVersion && !(s.loading() && (version >= 4 && version < kStateVersion))) throw std::runtime_error("state file from another version");
+     s.set_version(version);
+     s.tag("ee");
+--- a/runtime/src/kernel.cpp
++++ b/runtime/src/kernel.cpp
+@@ -1614,7 +1614,7 @@
+     s.pod(g_osd_config);
+     s.pod(g_boot_argc);
+     s.pod(g_boot_argv);
+-    if (s.version() >= 10) {  // the picture pace's last picture and a hold that is due (an older state has neither)
++    if (s.version() >= 12) {  // the picture pace's last picture and a hold that is due (an older state has neither)
+         s.pod(g_pace.have_last);
+         s.pod(g_pace.last);
+         s.pod(g_pace_until);
+--- a/runtime/src/vu_micro.cpp
++++ b/runtime/src/vu_micro.cpp
+@@ -1691,7 +1691,7 @@
+
+ void state(ps2::state::Stream &s) {
+     s.tag("vu");
+-    if (s.version() >= 11) s.pod(vu0_wait_mask);
++    if (s.version() >= 12) s.pod(vu0_wait_mask);
+     else if (s.loading()) cancel_vu0_poll();
+     s.pod(g_vu1);
+     s.pod(g_top);

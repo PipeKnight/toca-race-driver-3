@@ -31,11 +31,11 @@
 +}  // namespace ps2::ppm
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -19,2 +19,3 @@
+@@ -22,2 +22,3 @@
  #include "ps2/os.hpp"
 +#include "ps2/ppm.hpp"
- #include "ps2/state.hpp"
-@@ -152,8 +153,4 @@
+ #include "ps2/pace.hpp"
+@@ -161,8 +162,4 @@
      if (!f) return;
 -    std::fprintf(f, "P6\n%u %u\n255\n", w, h);
 -    for (std::uint32_t p : rgba) {
@@ -48,11 +48,11 @@
  }
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -2,2 +2,3 @@
+@@ -5,2 +5,3 @@
  #include "ps2/os.hpp"
 +#include "ps2/ppm.hpp"
  #include "ps2/system.hpp"
-@@ -747,8 +748,4 @@
+@@ -683,8 +684,4 @@
          if (std::FILE *f = ps2::os::open(pictures + name, "wb")) {
 -            std::fprintf(f, "P6\n%u %u\n255\n", width, height);
 -            for (std::uint32_t i = 0; i < width * height; ++i) {

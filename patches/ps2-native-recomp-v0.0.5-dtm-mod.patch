@@ -10,10 +10,10 @@
  std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch);
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -99,6 +99,107 @@
+@@ -108,6 +108,107 @@
      return true;
  }
- 
+
 +struct DtmResource {
 +    const char *name;
 +    std::uint32_t sector;
@@ -118,7 +118,7 @@
  std::string_view guest_name(std::uint32_t address) {
      if (address >= kRamSize) return {};
      const auto *first = reinterpret_cast<const char *>(g_ram + address);
-@@ -115,11 +216,7 @@
+@@ -124,11 +225,7 @@
          if (i >= 2 && !(active & (1u << (i - 2)))) continue;
          const auto &data = mod.data[i];
          const std::uint64_t offset = std::uint64_t{mod.archive_sector + road_america_members[i].sector} * kSector;
@@ -131,15 +131,15 @@
              std::fprintf(stderr, "[road-america] loading %s for tqa1\n", road_america_members[i].name);
      }
  }
-@@ -261,6 +358,7 @@
- 
+@@ -275,6 +372,7 @@
+
  bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
      g_road_america.reset();
 +    g_dtm_overlays = {};
      g_reader = std::move(reader);
      g_probe = std::move(probe);
      g_size = size;
-@@ -282,7 +380,7 @@
+@@ -299,7 +397,7 @@
      std::fprintf(stderr, "[disc] %s: %zu files, %llu sectors, layer 1 at %u\n", name.c_str(), g_index.size(),
                   static_cast<unsigned long long>(g_size / kSector), g_layer1);
      g_indexed = true;
@@ -148,15 +148,15 @@
      if (!os::env("PS2_DISC_CHECK").empty()) self_check();
      return true;
  }
-@@ -291,6 +389,7 @@
- 
+@@ -308,6 +406,7 @@
+
  void set_road_america_directory(const std::string &folder) { g_road_america_directory = folder; }
  bool road_america_enabled() { return g_road_america != nullptr; }
 +void set_dtm_mod_directory(const std::string &folder) { g_dtm_mod_directory = folder; }
- 
+
  void road_america_path(std::uint32_t address) {
      if (!g_road_america) return;
-@@ -336,6 +435,7 @@
+@@ -353,6 +452,7 @@
      }
      if (got < want) std::memset(static_cast<std::uint8_t *>(out) + got, 0, want - got);
      apply_road_america(sector, out, got);
@@ -166,7 +166,7 @@
      // zeros, which would otherwise go unnoticed). PS2_TRACE_DISC=1 prints every read in layer 1 and past the 4 GiB line.
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -106,7 +106,7 @@
+@@ -118,7 +118,7 @@
                   "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
                   "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--patches file]\n"
                   "              [--record file] [--no-record] [--replay file [--replay-continue]] [--rtc seconds] [--game-dir dir]\n"
@@ -174,17 +174,17 @@
 +                 "              [--road-america dir] [--dtm-mod dir]\n");
      return 2;
  }
- 
-@@ -842,7 +842,7 @@
+
+@@ -828,7 +828,7 @@
  #endif
-     std::vector<std::string> args{argv[1]};
+     std::vector<std::string> args{from_disc ? std::string() : std::string(argv[1])};
      [[maybe_unused]] bool window = false, fullscreen = false;
 -    std::string load_path, given_game_dir, road_america_directory;
 +    std::string load_path, given_game_dir, road_america_directory, dtm_mod_directory;
      bool no_record = false;
      ps2::g_options.disc_program = from_disc;
      for (int i = 0; i < argc; ++i) {
-@@ -873,6 +873,7 @@
+@@ -859,6 +859,7 @@
          else if (a == "--disc" && i + 1 < argc) ps2::g_options.disc_path = argv[++i];
          else if (a == "--game-dir" && i + 1 < argc) given_game_dir = argv[++i];
          else if (a == "--road-america" && i + 1 < argc) road_america_directory = argv[++i];
@@ -192,10 +192,10 @@
          else if (a == "--memcard" && i + 1 < argc) ps2::g_options.memcard_path = argv[++i];
          else if (a == "--trace-iop") ps2::g_options.trace_iop_modules = true;
          else if (a == "--trace-iop-hle") ps2::g_options.trace_iop_hle = true;
-@@ -914,8 +915,9 @@
+@@ -903,8 +904,9 @@
          std::unique(ps2::g_options.frame_capture_frames.begin(), ps2::g_options.frame_capture_frames.end()),
          ps2::g_options.frame_capture_frames.end());
- 
+
 -    if (!road_america_directory.empty() && !from_disc) return usage();
 +    if ((!road_america_directory.empty() || !dtm_mod_directory.empty()) && !from_disc) return usage();
      ps2::disc::set_road_america_directory(road_america_directory);

@@ -1,9 +1,9 @@
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -68,10 +68,14 @@
+@@ -77,10 +77,14 @@
  constexpr unsigned road_america_rain = imported_track_ids.size() + 1;
  constexpr std::array imported_track_folders{"", "tqa2", "tqa3", "tqa4", "tqa5"};
- 
+
 +constexpr std::uint32_t clio_track_select_sector = 130160;
 +constexpr std::size_t clio_track_select_bytes = 504061;
 +
@@ -15,7 +15,7 @@
      std::array<std::array<std::vector<std::uint8_t>, 2>, imported_track_ids.size()> packages;
      std::array<std::vector<std::uint8_t>, road_america_rain_members.size()> rain;
      // One selection per reference resource. Zero keeps the stock Oschersleben read.
-@@ -125,8 +129,33 @@
+@@ -134,8 +138,33 @@
              if (!load_track_overlay(resources, road_america_members[i + 2], mod->packages[course][i])) return false;
          }
      }
@@ -50,7 +50,7 @@
      const bool has_rain = std::filesystem::exists(rain_folder, error);
      if (error) {
          std::fprintf(stderr, "[road-america] could not check %s\n", os::utf8(rain_folder).c_str());
-@@ -589,6 +618,10 @@
+@@ -598,6 +627,10 @@
          const std::uint64_t offset = std::uint64_t{mod.archive_sector + road_america_members[i].sector} * kSector;
          copy_overlay_range(start, out, got, offset, mod.catalogs[i]);
      }

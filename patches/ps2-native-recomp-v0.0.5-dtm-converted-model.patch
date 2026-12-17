@@ -1,10 +1,9 @@
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -173,17 +173,26 @@
+@@ -183,17 +183,26 @@
      return true;
  }
- 
+
 -bool valid_dtm_hi_mesh(const std::vector<std::uint8_t> &data) {
 +bool valid_dtm_car_asset(std::span<const std::uint8_t> data, std::uint32_t base, bool mesh) {
 +    if (data.size() < 12) return false;
@@ -30,9 +29,9 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +bool valid_dtm_hi_mesh(const std::vector<std::uint8_t> &data) {
 +    return valid_dtm_car_asset(data, 0x0abd0be0, true);
  }
- 
+
  struct DtmVariantFile {
-@@ -194,12 +203,12 @@
+@@ -204,12 +213,12 @@
  };
  constexpr std::array dtm_variant_files{
      DtmVariantFile{"CARDATA\\DTMX\\DTMX.JPK", "DTMX_EXT.JPK", 8 * 1024 * 1024, 0},
@@ -49,7 +48,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
  };
  constexpr std::size_t dtm_variant_menu_start = 3;
  constexpr std::uint32_t dtm_variant_first_sector = 742000;
-@@ -322,7 +331,8 @@
+@@ -332,7 +341,8 @@
              return false;
          }
      }
@@ -59,7 +58,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
          std::fprintf(stderr, "[dtm-mod] invalid variant archive or model\n");
          return false;
      }
-@@ -333,11 +343,17 @@
+@@ -343,11 +353,17 @@
          for (std::size_t i = dtm_variant_menu_start; i < dtm_variant_files.size(); ++i) {
              const auto &descriptor = dtm_variant_files[i];
              const auto payload = raw_variant_member(package, descriptor.name);

@@ -33,19 +33,19 @@ diff --git a/host/window.cpp b/host/window.cpp
 diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -1526,6 +1526,15 @@
-         const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
-         const float vw = std::min(w, h * aspect), vh = vw / aspect;
-         wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
-+        // Log the viewport actually submitted, including changes after resizing.
-+        static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
-+        if (last_w != w || last_h != h || last_aspect != aspect) {
-+            std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
-+                         w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
-+            last_w = w;
-+            last_h = h;
-+            last_aspect = aspect;
-+        }
-         wgpuRenderPassEncoderSetPipeline(rp, g_blit);
-         wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
-         wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);
+@@ -3428,6 +3428,15 @@
+     const float aspect = g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
+     const float vw = std::min(w, h * aspect), vh = vw / aspect;
+     wgpuRenderPassEncoderSetViewport(rp, (w - vw) * 0.5f, (h - vh) * 0.5f, vw, vh, 0.0f, 1.0f);
++    // Log the viewport actually submitted, including changes after resizing.
++    static thread_local float last_w = 0, last_h = 0, last_aspect = 0;
++    if (last_w != w || last_h != h || last_aspect != aspect) {
++        std::fprintf(stderr, "[video] surface %.0fx%.0f, viewport %.2fx%.2f at %.2f,%.2f, aspect %s\n",
++                     w, h, vw, vh, (w - vw) * 0.5f, (h - vh) * 0.5f, g_options.widescreen ? "16:9" : "4:3");
++        last_w = w;
++        last_h = h;
++        last_aspect = aspect;
++    }
+     wgpuRenderPassEncoderSetPipeline(rp, pipeline ? pipeline : g_blit);
+     wgpuRenderPassEncoderSetBindGroup(rp, 0, g_blit_group, 0, nullptr);
+     wgpuRenderPassEncoderDraw(rp, 3, 1, 0, 0);

@@ -1,15 +1,14 @@
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -16,6 +16,7 @@
+@@ -18,6 +18,7 @@
  #include <cstring>
  #include <map>
  #include <memory>
 +#include <span>
  #include <set>
  #include <string_view>
- 
-@@ -195,7 +196,12 @@
+
+@@ -205,7 +206,12 @@
      DtmVariantFile{"CARDATA\\DTMX\\DTMX.JPK", "DTMX_EXT.JPK", 8 * 1024 * 1024, 0},
      DtmVariantFile{"CARDATA\\DTMX\\QA_TOURING_HI.MSH", "QA_TOURING_HI.MSH", 369788, 369788},
      DtmVariantFile{"CARDATA\\DTMX\\DTMX_20_HI.TEX", "DTMX_20_HI.TEX", 381204, 381204},
@@ -22,10 +21,10 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
  constexpr std::uint32_t dtm_variant_first_sector = 742000;
  constexpr std::uint32_t dtm_variant_event_sector = 81008;
  constexpr std::size_t dtm_variant_event_size = 0x1fe800;
-@@ -235,22 +241,113 @@
+@@ -245,22 +251,113 @@
      return true;
  }
- 
+
 +// The JPAK directory and its name strings have already been validated.
 +std::span<const std::uint8_t> raw_variant_member(const std::vector<std::uint8_t> &data, std::string_view name) {
 +    constexpr std::size_t header_size = 32, row_size = 32;
@@ -141,18 +140,18 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
          !dtm_variant_has_room(archive.sector + dtm_variant_first_sector, archive.sector + relative)) {
          std::fprintf(stderr, "[dtm-mod] invalid variant archive, model or reference disc padding\n");
          return false;
-@@ -284,6 +381,10 @@
-             std::fprintf(stderr, "[dtm-mod] could not add the car to the combined event catalog\n");
+@@ -295,6 +392,10 @@
              return false;
          }
-+    }
+     }
 +    if (free_race && !append_free_race_driver(mod->events)) {
 +        std::fprintf(stderr, "[dtm-mod] could not add the car to the DTM Free Race roster\n");
 +        return false;
-     }
++    }
      mod->event_archive_sector = catalog->sector;
      g_dtm_variant = std::move(mod);
-@@ -349,6 +450,7 @@
+     return true;
+@@ -359,6 +460,7 @@
          const auto events = std::uint64_t{mod.event_archive_sector + dtm_variant_event_sector} * kSector;
          copy_overlay_range(start, out, got, events, mod.events);
          for (std::size_t i = 0; i < mod.files.size(); ++i) {
@@ -160,10 +159,10 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
              const auto offset = std::uint64_t{g_dtm_archive_sector + mod.sectors[i]} * kSector;
              if (copy_overlay_range(start, out, got, offset, mod.files[i]))
                  std::fprintf(stderr, "[dtm-mod] loading %s\n", dtm_variant_files[i].name);
-@@ -557,14 +659,16 @@
+@@ -576,14 +678,16 @@
      return true;
  }
- 
+
 -bool dtm_variant_record(std::uint32_t frame) {
 -    if (!g_dtm_variant || frame > kRamSize - 144u) return false;
 -    const auto path = upper(std::string(guest_name(frame)));
@@ -184,22 +183,20 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
          return true;
      }
      return false;
-diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
-@@ -35,7 +35,7 @@
+@@ -40,7 +40,7 @@
  void set_dtm_mod_directory(const std::string &folder);
  bool road_america_enabled();
  void road_america_path(std::uint32_t address);
 -bool dtm_variant_record(std::uint32_t frame);
 +bool dtm_variant_record(std::uint32_t filename, std::uint32_t record);
  std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch);
- std::optional<Entry> find(const std::string &path);
- std::uint32_t layer1_start();
-diff --git a/recomp/codegen.cpp b/recomp/codegen.cpp
+ std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
+ std::optional<Entry> find(const std::string &path, int layer);  // sceCdLayerSearchFile: layer 1's entry when it has one
 --- a/recomp/codegen.cpp
 +++ b/recomp/codegen.cpp
-@@ -216,7 +216,7 @@
+@@ -218,7 +218,7 @@
          out_.str({});
          const bool asset_hooks = !relocatable_ && !options_.live_stamp &&
              ((base_ <= 0x002568E4u && 0x002568E4u < end) ||
@@ -208,7 +205,7 @@ diff --git a/recomp/codegen.cpp b/recomp/codegen.cpp
               (base_ <= 0x00389084u && 0x00388F98u < end));
          out_ << "#include \"units.hpp\"\n";
          if (asset_hooks) out_ << "#include \"ps2/disc.hpp\"\n";
-@@ -253,8 +253,9 @@
+@@ -255,8 +255,9 @@
              if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
              const Insn i = at(a);
              if (asset_hooks) {

@@ -31,7 +31,7 @@
  namespace ps2 {
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -1698,4 +1698,16 @@
+@@ -1679,4 +1679,16 @@
                    (cpu - cpu_start) / seconds * 100.0, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
      g_speed_title = title;
 +    const auto extent = ps2::render_extent::read();
@@ -50,7 +50,7 @@
      start = now;
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -5419,4 +5419,5 @@
+@@ -6263,4 +6263,5 @@
  // The display kernel's work: the picture comes from a card target when one holds it current, else from memory (after what the card holds newer there is written back).
  void push_display(const DisplaySource &src, std::uint32_t scratch_at, std::uint32_t param) {
 +    ps2::render_extent::observe(src.width, src.height, g_scale);

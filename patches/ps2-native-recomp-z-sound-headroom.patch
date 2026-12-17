@@ -55,20 +55,21 @@ diff --git a/runtime/src/iop/spu2.cpp b/runtime/src/iop/spu2.cpp
 +#include "ps2/mix_headroom.hpp"
  
  #include "ps2/state.hpp"
-@@ -497,8 +498,11 @@
-         }
+@@ -756,9 +757,12 @@
      }
+     std::int32_t peak_pre[2] = {}, peak_out = 0;  // for the problem report: the loudest sample before and after the master volume
 +    static ps2::mix::Gain envelope;
 +    envelope.begin(ps2::mix::headroom_db.load(std::memory_order_relaxed));
      for (unsigned n = 0; n < kBatch; ++n) {
          std::int32_t mix[2] = {};
          for (int c = 0; c < 2; ++c) {
+             peak_pre[c] = std::max({peak_pre[c], std::abs(sum[c][n][0]), std::abs(sum[c][n][1])});
 -            const std::int32_t l = sum[c][n][0] * master(g_cores[c].mvol[0]) >> 15, r = sum[c][n][1] * master(g_cores[c].mvol[1]) >> 15;
 +            const auto l = ps2::mix::master_sample(sum[c][n][0], master(g_cores[c].mvol[0]));
 +            const auto r = ps2::mix::master_sample(sum[c][n][1], master(g_cores[c].mvol[1]));
              if (!c) {
                  rings[1][0][n] = clamp16(l);
-@@ -508,6 +512,7 @@
+@@ -768,6 +772,7 @@
              mix[1] += r;
          }
 -        out[n * 2] = clamp16(mix[0]);
@@ -76,8 +77,8 @@ diff --git a/runtime/src/iop/spu2.cpp b/runtime/src/iop/spu2.cpp
 +        const int gain = envelope.advance();
 +        out[n * 2] = clamp16(ps2::mix::attenuate(mix[0], gain));
 +        out[n * 2 + 1] = clamp16(ps2::mix::attenuate(mix[1], gain));
+         peak_out = std::max({peak_out, std::abs(static_cast<std::int32_t>(out[n * 2])), std::abs(static_cast<std::int32_t>(out[n * 2 + 1]))});
      }
-     write_rings(0, rings[0]);
 diff --git a/host/keymap.hpp b/host/keymap.hpp
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
@@ -86,8 +87,8 @@ diff --git a/host/keymap.hpp b/host/keymap.hpp
      int scale = 0;             // the inner resolution (1 to 4 times the console's) used at the next start, 0 when the file has no 'scale' line
 +    int headroom_db = 0;
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
- };
-@@ -49,4 +50,5 @@
+     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
+@@ -50,4 +51,5 @@
  std::string with_scale(const std::string &file_text, int scale);
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
 +std::string with_headroom(const std::string &text, int db);
@@ -96,7 +97,7 @@ diff --git a/host/keymap.hpp b/host/keymap.hpp
 diff --git a/host/keymap.cpp b/host/keymap.cpp
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -167,4 +167,8 @@
+@@ -169,4 +169,8 @@
  std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
  
 +std::string with_headroom(const std::string &text, int db) {
@@ -105,7 +106,7 @@ diff --git a/host/keymap.cpp b/host/keymap.cpp
 +
  bool is_reserved(int input) {
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
-@@ -280,4 +284,12 @@
+@@ -282,4 +286,12 @@
              if (v == "1" || v == "2" || v == "3" || v == "4") config.scale = v[0] - '0';
              else bad("scale is 1, 2, 3 or 4, ignored");
 +            continue;

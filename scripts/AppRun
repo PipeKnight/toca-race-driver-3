@@ -138,7 +138,7 @@ install_backend() {
         printf '%s  %s\n' "$backend_sha" "$support/sources/backend.zip" "$chd_sha" "$support/sources/libchdr.tar.gz" |
             sha256sum --check --status
         unzip -q "$support/sources/backend.zip" -d "$stage"
-        cd -- "$stage/ps2-native-recomp-0.0.5"
+        cd -- "$stage/ps2-native-recomp-157e1781de61c1b338986a8f6350024838c048f1"
         find . -type f \( -name '*.sh' -o -name '*.cpp' -o -name '*.hpp' -o -name '*.c' -o \
             -name '*.h' -o -name '*.inc' -o -name CMakeLists.txt \) -exec sed -i 's/\r$//' {} +
         tar -xf "$support/sources/libchdr.tar.gz"
@@ -202,14 +202,7 @@ if ((save)); then extra+=(--memcard "$data/toca-$serial.ps2"); fi
 export PS2_VU_CXX=${PS2_VU_CXX:-$CXX}
 runtime_cache="$data/cache/runtime/${backend##*/}/$game"
 unset PS2_AUTO_SCALE_MARKER
-if [[ ${PS2_AUTO_SCALE:-0} == 1 ]]; then
-    mkdir -p -- "$runtime_cache"
-    if [[ -f "$runtime_cache/.auto-native" ]]; then
-        export PS2_SCALE=1
-    else
-        export PS2_SCALE=2 PS2_AUTO_SCALE_MARKER="$runtime_cache/.auto-native"
-    fi
-fi
+if [[ ${PS2_AUTO_SCALE:-0} == 1 ]]; then export PS2_SCALE=2; fi
 export PS2_EE_LIVE=${PS2_EE_LIVE:-"$runtime_cache/ee"}
 export PS2_VU_LIVE=${PS2_VU_LIVE:-"$runtime_cache/vu"}
 if [[ ${RECOMPLAUNCHER:-} == 1 ]]; then export PS2_RECORD=${PS2_RECORD:-0}; fi

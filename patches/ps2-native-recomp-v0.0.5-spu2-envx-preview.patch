@@ -1,6 +1,6 @@
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -264,6 +264,13 @@
+@@ -384,6 +384,13 @@
      if(WIN32)
          target_link_libraries(ps2discinputtest PRIVATE synchronization)
      endif()
@@ -16,10 +16,10 @@
      target_include_directories(ps2iopboundstest PRIVATE runtime/src)
 --- a/runtime/src/iop/spu2.cpp
 +++ b/runtime/src/iop/spu2.cpp
-@@ -67,6 +67,14 @@
+@@ -71,6 +71,14 @@
      std::uint32_t position = 0;
  };
- 
+
 +// Register-visible envelope before the first mixer update after key-on.
 +struct EarlyEnvelope {
 +    Envelope value;
@@ -31,68 +31,26 @@
  struct Transfer {
      std::uint32_t madr = 0, bytes = 0;
      int channel = -1;
-@@ -74,6 +82,7 @@
- 
+@@ -78,6 +86,7 @@
+
  struct Core {
      Voice voices[24];
 +    EarlyEnvelope early[24];
      std::uint16_t attr = 0, admas = 0;
      std::uint32_t irqa = 0x800u, tsa = 0;
      std::uint16_t mvol[2] = {0x3FFF, 0x3FFF}, bvol[2] = {0x7FFF, 0x7FFF}, avol[2] = {0x7FFF, 0x7FFF}, evol[2] = {};
-@@ -206,23 +215,22 @@
-     check_irq(v.block[0], 8);
- }
- 
--void update_envelope(Voice &v) {
--    Envelope &e = v.env;
--    switch (v.phase) {
-+void update_envelope(Envelope &e, Phase &phase, std::uint16_t adsr1, std::uint16_t adsr2) {
-+    switch (phase) {
-     case kAttack:
--        e.step((v.adsr1 >> 8) & 0x7F, false, v.adsr1 & 0x8000u);
--        if (e.level >= 0x7FFF) v.phase = kDecay;
-+        e.step((adsr1 >> 8) & 0x7F, false, adsr1 & 0x8000u);
-+        if (e.level >= 0x7FFF) phase = kDecay;
-         break;
-     case kDecay:
--        e.step(((v.adsr1 >> 4) & 0xF) << 2, true, true);
--        if (e.level <= ((v.adsr1 & 0xF) + 1) * 0x800) v.phase = kSustain;
-+        e.step(((adsr1 >> 4) & 0xF) << 2, true, true);
-+        if (e.level <= ((adsr1 & 0xF) + 1) * 0x800) phase = kSustain;
-         break;
-     case kSustain:
--        e.step((v.adsr2 >> 6) & 0x7F, v.adsr2 & 0x4000u, v.adsr2 & 0x8000u);
-+        e.step((adsr2 >> 6) & 0x7F, adsr2 & 0x4000u, adsr2 & 0x8000u);
-         break;
-     case kRelease:
--        e.step((v.adsr2 & 0x1F) << 2, true, v.adsr2 & 0x20u);
--        if (e.level <= 0) v.phase = kOff;
-+        e.step((adsr2 & 0x1F) << 2, true, adsr2 & 0x20u);
-+        if (e.level <= 0) phase = kOff;
-         break;
-     default:
-         break;
-@@ -290,7 +298,7 @@
-             check_irq(v.block[0], 8);
-             decode_block(v, v.buffer + 28);
-         }
--        update_envelope(v);
-+        update_envelope(v.env, v.phase, v.adsr1, v.adsr2);
-         const std::int32_t out = sample * v.env.level >> 15;
-         if (raw) raw[n] = clamp16(out);
-         // the volume sweeps step once per sample whatever the voice is sent to
-@@ -460,6 +468,7 @@
+@@ -722,6 +731,7 @@
      static const bool count = std::getenv("PS2_SPU2_COUNT") != nullptr;
      static std::uint64_t ticks = 0, active = 0, phases[5] = {};
      for (int c = 0; c < 2; ++c) {
 +        for (auto &early : g_cores[c].early) early.active = false;
          const Routing route = routing(g_cores[c]);
-         for (int i = 0; i < 24; ++i) {
-             Voice &v = g_cores[c].voices[i];
-@@ -527,6 +536,17 @@
+         std::int16_t noise[kBatch];
+         run_noise(g_cores[c], noise);
+@@ -798,6 +808,17 @@
  std::uint32_t set_hi(std::uint32_t address, std::uint32_t v) { return ((v & 0xFu) << 16) | (address & 0xFFFFu); }
  std::uint32_t set_lo(std::uint32_t address, std::uint32_t v) { return (address & 0xF0000u) | (v & 0xFFFFu); }
- 
+
 +void advance_early_envelope(EarlyEnvelope &early, const Voice &voice) {
 +    if (!early.active) return;
 +    // The next scheduled mixer tick takes over. The bound also limits a malformed checkpoint.
@@ -100,14 +58,14 @@
 +    if (until < early.cycle) return;
 +    const std::uint64_t samples = std::min<std::uint64_t>((until - early.cycle) / kCyclesPerSample, kBatch);
 +    for (std::uint64_t n = 0; n < samples; ++n)
-+        update_envelope(early.value, early.phase, voice.adsr1, voice.adsr2);
++        step_envelope(early.phase, early.value, voice.adsr1, phase_rate(voice, early.phase));
 +    early.cycle += samples * kCyclesPerSample;
 +}
 +
  std::uint32_t read_voice(Core &k, std::uint32_t off) {
      if (off < 0x180u) {
          const Voice &v = k.voices[off >> 4];
-@@ -536,7 +556,11 @@
+@@ -807,7 +828,11 @@
          case 0x4: return v.pitch;
          case 0x6: return v.adsr1;
          case 0x8: return v.adsr2;
@@ -120,7 +78,7 @@
          case 0xC: return static_cast<std::uint32_t>(v.vol[0].level);
          default: return static_cast<std::uint32_t>(v.vol[1].level);
          }
-@@ -575,9 +599,21 @@
+@@ -846,9 +871,21 @@
              if (!(value & 0x8000u)) v.vol[1].level = static_cast<std::int16_t>(value << 1);
              break;
          case 0x4: v.pitch = static_cast<std::uint16_t>(value); break;
@@ -145,7 +103,7 @@
          default: break;
          }
          return;
-@@ -618,9 +654,17 @@
+@@ -889,9 +926,17 @@
                           on ? "on" : "off", v.key_on ? 1 : 0, static_cast<int>(v.phase), v.env.level, v.end ? 1 : 0, v.ssa);
          if (on) {
              v.key_on = true;
@@ -162,23 +120,23 @@
 +            if (early.active && early.phase != kOff) early.phase = kRelease;
 +            v.phase = kRelease;
 +        }
-     }
- }
- 
-@@ -756,7 +800,11 @@
+         // for the problem report
+         Bucket &b = bucket();
+         const int c = static_cast<int>(&k - g_cores);
+@@ -1047,7 +1092,11 @@
      if (!out.empty() && out != chip && !g_sink && g_out_wav.open(out)) std::fprintf(stderr, "[spu2] writing the sound to %s (no sound device)\n", out.c_str());
  }
- 
+
 -void restart_ticks() { g_tick_pending = false; }
 +void restart_ticks() {
 +    g_tick_pending = false;
 +    for (Core &core : g_cores)
 +        for (auto &early : core.early) early.active = false;
 +}
- 
+
  std::uint16_t *ram() { return g_ram.data(); }
- 
-@@ -885,6 +933,17 @@
+
+@@ -1204,6 +1253,17 @@
              s.pod(t.channel);
          });
          s.pod(k.regs);
@@ -196,27 +154,6 @@
      }
      s.pod(g_spdif_out);
      s.pod(g_spdif_mode);
---- a/runtime/src/system.cpp
-+++ b/runtime/src/system.cpp
-@@ -493,7 +493,7 @@
- namespace {
- 
- constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
--constexpr std::uint32_t kStateVersion = 9;
-+constexpr std::uint32_t kStateVersion = 10;
- 
- std::function<void()> event_action(int id, std::uint64_t at) {
-     if (id == hw::kEventVblank) return vblank;
-@@ -523,7 +523,8 @@
-     // 7 adds the SIF RPC endpoints kept per server (guest servers, their order) and the IOP-to-EE request packet ring (SIF RPC rework, PR #27);
-     // 8 adds the IOP's low-level hardware timers (AllocHardTimer, SetTimerCompare, SetTimerMode) that raise an interrupt;
-     // 9 adds the count of GS FINISH events that wait until the game has cleared CSR.FINISH.
--    if (version != kStateVersion && !(s.loading() && (version >= 4 && version <= 8))) throw std::runtime_error("state file from another version");
-+    // 10 stores the SPU2 envelope visible to register reads before the first mixer update after key-on.
-+    if (version < 4 || version > kStateVersion) throw std::runtime_error("state file from another version");
-     s.set_version(version);
-     s.tag("ee");
-     s.pod(g_cpu);
 --- /dev/null
 +++ b/tests/spu2_envx_state.cpp
 @@ -0,0 +1,106 @@

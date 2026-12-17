@@ -1,5 +1,9 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.10
+
+The quick menu preserves buffered audio. The keyboard guide now shows the correct PS2 button labels. The updated PS2 runtime includes the shared display queue, interlaced frame transfer and exact vector math improvements. Auto Scale can now reduce internal resolution during a race. Allow time for setup to rebuild the local runtime and caches on the first launch after updating.
+
 ## Changes in v1.0.9
 
 Double-click TocaRecomp-Windows-x64.exe to select an ISO or CHD. The standalone launcher remembers the image after a successful session and opens the picker again if the file moves. Command-line and Easy Setup launches keep their existing behavior.
@@ -45,7 +49,7 @@ If Direct3D 12 stalls on Windows, try **Graphics API → Vulkan** in RecompLaunc
 
 ## Changes in v1.0.6
 
-Auto Scale starts at 2x and remembers a sustained slowdown for this disc. On the next Auto launch the game uses 1x. Manual render scales remain available. Try 1x directly if the first race runs slowly.
+Auto Scale starts at 2x and can switch to 1x during play. Each new Auto session starts at 2x.
 
 ## Changes in v1.0.5
 
@@ -83,6 +87,4 @@ The window dimensions, the picture aspect ratio and the internal render scale ar
 
 ## Auto Scale
 
-Select **Auto (2x to 1x on next launch)** under Internal resolution, or run with `--render-scale auto`. The first run uses 2x. The renderer measures consecutive one-second windows against the disc's 50 or 60 Hz target. If both medians exceed the frame budget by more than 3%, Auto selects 1x for future launches. Gaps over 100 ms reset the measurement.
-
-This version allocates video memory at startup. The running race keeps its original resolution. The choice lives in `.auto-native` under the current disc's runtime cache, separate from memory cards and key bindings. Remove only that marker while the game is closed to retry 2x automatically. Manual 1x through 4x settings ignore the marker.
+Select **Auto (2x to 1x)** under Internal resolution or pass `--render-scale auto`. The renderer prepares 1x shaders at startup and can switch to 1x after sustained slow frames. Manual scales from 1x to 4x remain available. Your output size, aspect ratio and memory cards are independent of this setting. Older cache markers are ignored.

@@ -194,13 +194,10 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
     env = os.environ.copy()
     if getattr(args, "WideCamera", False):
         env["PS2_WIDE_CAMERA"] = "1"
+    # The current renderer can switch to native resolution without a restart.
     env.pop("PS2_AUTO_SCALE_MARKER", None)
     if env.get("PS2_AUTO_SCALE") == "1":
-        cache.mkdir(parents=True, exist_ok=True)
-        marker = cache / ".auto-native"
-        env["PS2_SCALE"] = "1" if marker.is_file() else "2"
-        if env["PS2_SCALE"] == "2":
-            env["PS2_AUTO_SCALE_MARKER"] = str(marker)
+        env["PS2_SCALE"] = "2"
     env.update(PS2_VU_CXX=str(compiler), TEMP=str(temp), TMP=str(temp))
     for engine in ('EE', 'VU'):
         name = f'PS2_{engine}_LIVE'

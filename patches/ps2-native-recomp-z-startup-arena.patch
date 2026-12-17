@@ -1,6 +1,6 @@
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -3039,4 +3039,13 @@
+@@ -3421,4 +3421,13 @@
          if (g_data) wgpuBufferRelease(g_data);
          g_data_size = std::max<std::uint64_t>(g_data_size * 2, (data_bytes + (4u << 20) - 1) & ~((4ull << 20) - 1));
 +#ifdef _WIN32

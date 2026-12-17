@@ -1,7 +1,6 @@
-diff --git a/scripts/port.sh b/scripts/port.sh
 --- a/scripts/port.sh
 +++ b/scripts/port.sh
-@@ -4,7 +4,8 @@ if [ -z "${BASH_VERSION:-}" ] || [ "${BASH_VERSINFO:-0}" -lt 4 ]; then
+@@ -4,7 +4,8 @@
    echo "this script needs bash 4 or newer, this is ${BASH_VERSION:-not bash} (macOS: brew install bash, then run it again)" >&2; exit 1
  fi
  set -euo pipefail
@@ -9,9 +8,9 @@ diff --git a/scripts/port.sh b/scripts/port.sh
 +# MinGit can leave POSIX paths containing brackets unconverted for native tools.
 +ROOT="$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))"
  here="$ROOT/scripts"
- 
+
  usage() {
-@@ -100,7 +101,7 @@ if [ -n "$dvd_mode" ] || [ -n "${PS2_LIBCHDR_DIR:-}" ]; then
+@@ -100,7 +101,7 @@
    [ "$web" = 0 ] || { echo "DVD CHD and extracted-folder setup require --native-only" >&2; exit 2; }
    if [ -n "${PS2_LIBCHDR_DIR:-}" ]; then
      [ -f "$PS2_LIBCHDR_DIR/CMakeLists.txt" ] || { echo "PS2_LIBCHDR_DIR must name the libchdr source directory" >&2; exit 2; }
@@ -20,10 +19,9 @@ diff --git a/scripts/port.sh b/scripts/port.sh
      if [ "$windows" = 1 ] && [ -z "${CC:-}" ]; then
        clang_c=$(command -v clang.exe) || { echo "Set CC to the C compiler paired with the Windows clang++ toolchain" >&2; exit 2; }
        dvd_flags+=(-DCMAKE_C_COMPILER="$clang_c")
-diff --git a/scripts/setup.sh b/scripts/setup.sh
 --- a/scripts/setup.sh
 +++ b/scripts/setup.sh
-@@ -4,7 +4,7 @@ if [ -z "${BASH_VERSION:-}" ] || [ "${BASH_VERSINFO:-0}" -lt 4 ]; then
+@@ -4,7 +4,7 @@
    echo "this script needs bash 4 or newer, this is ${BASH_VERSION:-not bash} (macOS: brew install bash, then run it again)" >&2; exit 1
  fi
  set -euo pipefail
@@ -32,10 +30,9 @@ diff --git a/scripts/setup.sh b/scripts/setup.sh
  EMSDK="${EMSDK:-$ROOT/tools/emsdk}"
  EMSDK_VERSION="6.0.11"
  web=1
-diff --git a/scripts/fetch_wgpu.sh b/scripts/fetch_wgpu.sh
 --- a/scripts/fetch_wgpu.sh
 +++ b/scripts/fetch_wgpu.sh
-@@ -5,7 +5,7 @@ set -e
+@@ -5,7 +5,7 @@
  pinned=v29.0.1.1
  version=${1:-$pinned}
  sha256=${2:-}
@@ -59,7 +56,6 @@ diff --git a/scripts/fetch_wgpu.sh b/scripts/fetch_wgpu.sh
 +fi
  rm "$target/wgpu.zip"
  echo "wgpu-native $version in $target"
-diff --git a/scripts/fetch_sdl2.sh b/scripts/fetch_sdl2.sh
 --- a/scripts/fetch_sdl2.sh
 +++ b/scripts/fetch_sdl2.sh
 @@ -8,7 +8,7 @@
@@ -90,10 +86,9 @@ diff --git a/scripts/fetch_sdl2.sh b/scripts/fetch_sdl2.sh
  cp -R "$target/SDL2-$version/x86_64-w64-mingw32/." "$target"
  rm -rf "$target/SDL2-$version" "$target/sdl2.zip"
  echo "SDL2 $version in $target"
-diff --git a/scripts/fetch_dxc.sh b/scripts/fetch_dxc.sh
 --- a/scripts/fetch_dxc.sh
 +++ b/scripts/fetch_dxc.sh
-@@ -7,7 +7,7 @@ set -e
+@@ -7,7 +7,7 @@
  version=${1:-v1.9.2609}
  file=${2:-dxc_2026_09_29.zip}
  sha256=${3:-ad31b1fc8443175d204f77a611fdb3ef2ec42759bdc2f1167368de24a4a7e7f1}
@@ -102,10 +97,9 @@ diff --git a/scripts/fetch_dxc.sh b/scripts/fetch_dxc.sh
  target="$here/third_party/dxc"
  mkdir -p "$target"
  # fetch_download retries, and uses a file saved by hand in downloads/ (scripts/fetch_lib.sh, docs/fetch-retry.md).
-diff --git a/scripts/cxx.sh b/scripts/cxx.sh
 --- a/scripts/cxx.sh
 +++ b/scripts/cxx.sh
-@@ -22,6 +22,7 @@ if [ -n "$cached_cxx" ] && [ "$cached_probe" = clang-vector ] && [ "$cached_env" =
+@@ -20,6 +20,7 @@
    cxx_stamp=$cached_stamp
  else
    cxx_probe=$(mktemp -d)
@@ -113,12 +107,11 @@ diff --git a/scripts/cxx.sh b/scripts/cxx.sh
    cat > "$cxx_probe/t.cpp" << 'PROBE'
  #ifndef __clang__
  #error not clang
-diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -337,7 +337,8 @@ if(NOT EMSCRIPTEN)
+@@ -733,7 +733,8 @@
  endif()
- 
+
  if(PS2_GENERATED)
 -    file(GLOB PS2_UNITS CONFIGURE_DEPENDS "${PS2_GENERATED}/*.cpp")
 +    string(REGEX REPLACE "([][])" "[\\1]" generated_glob "${PS2_GENERATED}")

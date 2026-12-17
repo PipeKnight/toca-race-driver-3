@@ -1,6 +1,6 @@
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -66,10 +66,11 @@
+@@ -74,10 +74,11 @@
  struct PadSample {
      std::uint16_t buttons = 0;
      std::uint8_t axes[4] = {0x80, 0x80, 0x80, 0x80};  // right x, right y, left x, left y (as set_pad_axis numbers them)
@@ -14,7 +14,7 @@
      }
  };
  
-@@ -212,6 +213,8 @@
+@@ -221,6 +222,8 @@
          for (int a = 0; a < 4; ++a) iop::sio2::set_axis(p, a, pads[p].axes[a]);
          iop::sio2::set_pressure(p, 8, pads[p].l2);
          iop::sio2::set_pressure(p, 9, pads[p].r2);
@@ -23,7 +23,7 @@
          iop::sio2::set_connected(p, pads[p].connected);
      }
  }
-@@ -1103,10 +1106,18 @@
+@@ -1478,10 +1481,18 @@
      g_pad_in[pad].axes[axis] = value;
  }
  void set_pad_pressure(int button, std::uint8_t value, int pad) {
@@ -44,28 +44,9 @@
      if (slot != value) g_pad_dirty |= 1u << pad;
      slot = value;
  }
-@@ -1117,6 +1128,7 @@
-     if (g_pad_in[pad].connected != connected) g_pad_dirty |= 1u << pad;
-     g_pad_in[pad].connected = connected;
- }
-+void latch_pads_now() { latch_pads(); }
- std::uint16_t pad_rumble(int pad) { return iop::sio2::rumble(pad); }
- void set_audio_sink(std::function<void(const std::int16_t *, std::size_t)> sink) { iop::spu2::set_sink(std::move(sink)); }
- 
---- a/runtime/include/ps2/system.hpp
-+++ b/runtime/include/ps2/system.hpp
-@@ -171,6 +171,8 @@
- void set_pad_axis(int axis, std::uint8_t value, int pad = 0);
- void set_pad_pressure(int button, std::uint8_t value, int pad = 0);
- void set_pad_connected(int pad, bool connected);
-+// Apply host pad input immediately for protocol tests without an emulation loop.
-+void latch_pads_now();
- std::uint16_t pad_rumble(int pad = 0);
- void set_audio_sink(std::function<void(const std::int16_t *samples, std::size_t frames)> sink);
- // Writes the memory card file if the game changed the card since the last write; call it wherever the game can end. hurry: do not wait
 --- a/runtime/src/quick_keys.inc
 +++ b/runtime/src/quick_keys.inc
-@@ -409,9 +409,14 @@
+@@ -412,9 +412,14 @@
          if (!g_rec.first && pads[p] == g_rec.last[p]) continue;
          g_rec.last[p] = pads[p];
          const PadSample &s = pads[p];
@@ -81,7 +62,7 @@
      }
      g_rec.first = false;
  }
-@@ -991,7 +996,8 @@
+@@ -1010,7 +1015,8 @@
  int replay_status() { return quick::g_rep.status; }
  void record_begin_run() { quick::record_run_start(); }
  
@@ -91,8 +72,8 @@
  // "start state <name> frame <n>" / "start power-on frame 0", "e <frame>"; other lines are the header or comments.
  bool replay_begin() {
      std::FILE *f = os::open(g_options.replay_path, "rb");
-@@ -1005,11 +1011,11 @@
-     bool magic = false;
+@@ -1026,11 +1032,11 @@
+     pace::Sign pace_sign = pace::Sign::flip;  // 'pace 2' with no word after it: the hold followed the shown buffer's changes
      while (std::fgets(line, sizeof line, f)) {
          unsigned long long frame = 0, begin = 0;
 -        unsigned buttons, a0, a1, a2, a3, l2, r2, conn;
@@ -105,7 +86,7 @@
              PadSample s;
              s.buttons = static_cast<std::uint16_t>(buttons);
              s.axes[0] = static_cast<std::uint8_t>(a0);
-@@ -1018,6 +1024,8 @@
+@@ -1039,6 +1045,8 @@
              s.axes[3] = static_cast<std::uint8_t>(a3);
              s.l2 = static_cast<std::uint8_t>(l2);
              s.r2 = static_cast<std::uint8_t>(r2);

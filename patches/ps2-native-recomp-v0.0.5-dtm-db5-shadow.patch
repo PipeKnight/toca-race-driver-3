@@ -1,7 +1,6 @@
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -203,6 +203,7 @@ struct DtmVariantFile {
+@@ -212,6 +212,7 @@
      std::size_t exact;
  };
  constexpr DtmVariantFile db5_type_catalog{"CARTYPE.BIG", "cartype.big", 17152, 17152};
@@ -9,7 +8,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
  constexpr std::array dtm_variant_files{
      DtmVariantFile{"CARDATA\\DTMX\\DTMX.JPK", "DTMX_EXT.JPK", 8 * 1024 * 1024, 0},
      DtmVariantFile{"CARDATA\\DTMX\\QA_TOURING_HI.MSH", "QA_TOURING_HI.MSH", 369788, 0},
-@@ -214,10 +215,12 @@ constexpr std::array dtm_variant_files{
+@@ -223,10 +224,12 @@
      DtmVariantFile{"SOUND\\CARS.BIG", "cars.big", 2 * 1024 * 1024, 0},
      DtmVariantFile{"SOUND\\SYSTEM.ICZ", "system.icz", 2048, 0},
      db5_type_catalog,
@@ -22,10 +21,12 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
  constexpr std::uint32_t dtm_variant_first_sector = 742000;
  constexpr std::uint32_t dtm_variant_event_sector = 81008;
  constexpr std::size_t dtm_variant_event_size = 0x1fe800;
-@@ -244,6 +247,34 @@ bool load_dtm_variant_file(const std::filesystem::path &path, std::vector<std::ui
+@@ -251,6 +254,34 @@
+     const bool complete = std::fgetc(file) == EOF && !std::ferror(file);
+     std::fclose(file);
      return read == bytes.size() && complete;
- }
- 
++}
++
 +bool valid_db5_shadow(const std::vector<std::uint8_t> &data) {
 +    constexpr std::array<std::string_view, 6> parts{"shadow_main_body", "shadow_roof", "shadow_fl_alloy",
 +        "shadow_fr_alloy", "shadow_bl_alloy", "shadow_br_alloy"};
@@ -52,27 +53,26 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +        at += 28 * faces;
 +    }
 +    return at == data.size();
-+}
-+
+ }
+
  bool dtm_variant_has_room(std::uint32_t first, std::uint32_t last) {
-     std::array<std::uint8_t, 16 * kSector> buffer;
-     auto offset = std::uint64_t{first} * kSector;
-@@ -390,6 +421,14 @@ bool prepare_dtm_variant(const Entry &archive, const std::filesystem::path &root)
+@@ -397,6 +428,14 @@
+     if (file_error || (has_type && (!load_dtm_variant_file(type_path, types, db5_type_catalog.limit, db5_type_catalog.exact) ||
+         std::memcmp(types.data(), "BIGF", 4) || u32(types.data() + 4) != 83))) {
          std::fprintf(stderr, "[dtm-mod] invalid DB5 type catalog\n");
-         return false;
-     }
++        return false;
++    }
 +    const auto shadow_path = root / db5_shadow.name;
 +    const bool has_shadow = std::filesystem::exists(shadow_path, file_error);
 +    auto &shadow = mod->files[dtm_variant_shadow_index];
 +    if (file_error || (has_shadow && (!has_type ||
 +         !load_dtm_variant_file(shadow_path, shadow, db5_shadow.limit, 0) || !valid_db5_shadow(shadow)))) {
 +        std::fprintf(stderr, "[dtm-mod] invalid DB5 shadow\n");
-+        return false;
-+    }
+         return false;
+     }
      auto relative = dtm_variant_first_sector;
-     for (std::size_t i = 0; i < mod->files.size(); ++i) {
-         if (mod->files[i].empty()) continue;
-@@ -719,7 +758,8 @@ bool dtm_variant_record(std::uint32_t filename, std::uint32_t record) {
+@@ -735,8 +774,9 @@
+ bool dtm_variant_record(std::uint32_t filename, std::uint32_t record) {
      if (!g_dtm_variant || record > kRamSize - 16u) return false;
      const auto path = upper(std::string(guest_name(filename)));
 -    if (!g_dtm_variant->files[dtm_variant_type_index].empty() && path == "CARS\\SHADOWS\\DB5.SHD") {

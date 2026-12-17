@@ -1,6 +1,7 @@
 --- a/recomp/codegen.cpp
 +++ b/recomp/codegen.cpp
-@@ -216,5 +216,6 @@
+@@ -217,7 +217,8 @@
+
          out_.str({});
          const bool asset_hooks = !relocatable_ && !options_.live_stamp &&
 -            ((base_ <= 0x002568E4u && 0x002568E4u < end) ||
@@ -8,7 +9,9 @@
 +             (base_ <= 0x002568E4u && 0x002568E4u < end) ||
               (base_ <= 0x002566E0u && 0x002566E0u < end) ||
               (base_ <= 0x00389084u && 0x00388F98u < end) ||
-@@ -262,4 +263,17 @@
+              (base_ <= 0x0037C528u && 0x0037C528u < end));
+@@ -263,6 +264,19 @@
+                 if (a == 0x002566E0u && i.word == 0x27bdffb0u)
                      line("if (disc::dtm_variant_record(c.r[4].w[0], c.r[5].w[0])) "
                           "{ set32(c.r[2], 1u); c.pc = c.r[31].w[0]; return; }");
 +                // The replay director opens this file outside the track JPAK lookup.
@@ -26,25 +29,31 @@
 +                         "st32(c.r[29].w[0] + 272u, loaded ? size : 0u); }");
                  if (a == 0x002568E4u && i.word == 0x27a50080u)
                      line("disc::road_america_path(c.r[29].w[0]);");
+                 if (a == 0x00388F98u && i.word == 0x27bdffd0u)
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
-@@ -40,4 +40,6 @@
+@@ -44,6 +44,8 @@
+ void update_cockpit_instruments(std::uint64_t frame);
  bool dtm_variant_record(std::uint32_t filename, std::uint32_t record);
  std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch);
 +std::uint32_t replay_camera_size(std::uint32_t name);
 +bool copy_replay_camera(std::uint32_t name, std::uint32_t buffer, std::uint32_t size);
- std::optional<Entry> find(const std::string &path);
+ std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
+ std::optional<Entry> find(const std::string &path, int layer);  // sceCdLayerSearchFile: layer 1's entry when it has one
  std::uint32_t layer1_start();
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -79,4 +79,6 @@
+@@ -87,6 +87,8 @@
+     std::vector<std::uint8_t> clio_track_select;
      std::array<std::array<std::vector<std::uint8_t>, 2>, imported_track_ids.size()> packages;
      std::array<std::vector<std::uint8_t>, road_america_rain_members.size()> rain;
 +    std::array<std::vector<std::uint8_t>, imported_track_ids.size()> replay_cameras;
 +    std::vector<std::uint8_t> rain_replay_camera;
      // One selection per reference resource. Zero keeps the stock Oschersleben read.
      std::array<std::atomic_uint, 2> selected{};
-@@ -109,4 +111,20 @@
+ };
+@@ -117,6 +119,22 @@
+     return true;
  }
 
 +bool load_replay_camera(const std::filesystem::path &folder, std::vector<std::uint8_t> &data) {
@@ -65,7 +74,9 @@
 +
  bool prepare_road_america() {
      const auto &folder = g_road_america_directory;
-@@ -126,4 +144,8 @@
+     if (folder.empty()) return true;
+@@ -134,6 +152,10 @@
+     mod->courses = u32(mod->catalogs[0].data() + 4) - 80;
      for (unsigned course = 0; course < mod->courses; ++course) {
          const auto resources = course == 0 ? root : root / imported_track_folders[course];
 +        if (!load_replay_camera(resources, mod->replay_cameras[course])) {
@@ -74,7 +85,9 @@
 +        }
          for (std::size_t i = 0; i < mod->packages[course].size(); ++i) {
              if (!load_track_overlay(resources, road_america_members[i + 2], mod->packages[course][i])) return false;
-@@ -163,4 +185,8 @@
+         }
+@@ -171,6 +193,10 @@
+         return false;
      }
      if (has_rain) {
 +        if (!load_replay_camera(rain_folder, mod->rain_replay_camera)) {
@@ -83,7 +96,9 @@
 +        }
          for (std::size_t i = 0; i < mod->rain.size(); ++i) {
              if (!load_track_overlay(rain_folder, road_america_rain_members[i], mod->rain[i])) return false;
-@@ -948,4 +974,33 @@
+         }
+@@ -1037,6 +1063,35 @@
+     }
  }
 
 +static const std::vector<std::uint8_t> *replay_camera(std::uint32_t address) {
@@ -117,3 +132,4 @@
 +
  std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch) {
      if (!g_road_america || scratch > kRamSize - 128u) return address;
+     const auto name = guest_name(address);

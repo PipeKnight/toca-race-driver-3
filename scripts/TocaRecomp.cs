@@ -20,7 +20,7 @@ using System.Windows.Forms;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.9";
+    internal const string Version = "1.0.10";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -40,7 +40,7 @@ internal static class TocaRecomp
         "--window-size WxH    Set the output window independently of render scale.\n" +
         "--presentation MODE Use standard or sdl for the final window copy.\n" +
         "--graphics-api API  Select auto, dx12 or vulkan for rendering.\n" +
-        "--render-scale N    Use 1x to 4x or auto (adjust on next launch).\n" +
+        "--render-scale N    Use 1x to 4x or auto (adjust during play).\n" +
         "--controller-layout L  Use classic, racing-triggers or wheel.\n" +
         "--direct            Launch an existing build without running setup.\n" +
         "--prepare           Build the local runner and exit (--setup-only also works).\n" +

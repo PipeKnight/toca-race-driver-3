@@ -1,9 +1,9 @@
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -56,14 +56,41 @@
+@@ -65,14 +65,41 @@
      RoadAmericaMember{"DMA1.JPK", 519440, 3590336, "JPAK", 14},
  };
- 
+
 +constexpr std::array imported_track_ids{"TQA1", "TQA2", "TQA3"};
 +constexpr std::array imported_track_folders{"", "tqa2", "tqa3"};
 +
@@ -17,7 +17,7 @@
 +    // One selection per reference resource. Zero keeps the stock Oschersleben read.
 +    std::array<std::atomic_uint, 2> selected{};
  };
- 
+
  std::unique_ptr<RoadAmerica> g_road_america;
  std::string g_road_america_directory;
 +
@@ -41,10 +41,10 @@
 +    }
 +    return true;
 +}
- 
+
  bool prepare_road_america() {
      const auto &folder = g_road_america_directory;
-@@ -75,27 +102,19 @@
+@@ -84,27 +111,19 @@
      }
      auto mod = std::make_unique<RoadAmerica>();
      mod->archive_sector = archive->sector;
@@ -83,8 +83,8 @@
 -    std::fprintf(stderr, "[road-america] enabled\n");
      return true;
  }
- 
-@@ -210,14 +229,18 @@
+
+@@ -219,14 +238,18 @@
  void apply_road_america(std::uint32_t sector, void *out, std::size_t got) {
      if (!g_road_america) return;
      const auto &mod = *g_road_america;
@@ -108,9 +108,9 @@
 +            std::fprintf(stderr, "[road-america] loading %s for %s\n", resource.name, imported_track_ids[selected - 1]);
      }
  }
- 
-@@ -393,33 +416,43 @@
- 
+
+@@ -410,33 +433,43 @@
+
  void road_america_path(std::uint32_t address) {
      if (!g_road_america) return;
 +    auto &mod = *g_road_america;
@@ -151,7 +151,7 @@
 +        }
 +    }
  }
- 
+
  std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch) {
 +    if (!g_road_america || scratch > kRamSize - 128u) return address;
      const auto name = guest_name(address);
@@ -171,5 +171,5 @@
 +    }
 +    return address;
  }
- 
+
  bool read(std::uint32_t sector, std::uint32_t count, void *out) {

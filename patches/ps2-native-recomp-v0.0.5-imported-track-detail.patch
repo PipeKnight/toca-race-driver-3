@@ -1,6 +1,6 @@
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -917,7 +917,13 @@
+@@ -1032,7 +1032,13 @@
          if (selected || id == "OSC1") {
              const auto suffix = name.substr(12);
              if (suffix.starts_with("SUN\\") || suffix.starts_with("RAI\\")) {

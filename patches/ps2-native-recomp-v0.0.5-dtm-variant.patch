@@ -1,10 +1,9 @@
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -152,9 +152,11 @@
+@@ -162,9 +162,11 @@
  std::uint32_t g_dtm_archive_sector;
  std::string g_dtm_mod_directory;
- 
+
 -bool valid_dtm_package(const std::vector<std::uint8_t> &data) {
 -    constexpr std::size_t count = 57, row_size = 32, directory_end = 32 + count * row_size;
 -    if (std::memcmp(data.data(), "JPAK", 4) || u32(data.data() + 8) != count) return false;
@@ -16,10 +15,10 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
      auto first_data = data.size();
      for (std::size_t row = 32; row < directory_end; row += row_size) {
          const auto offset = u32(data.data() + row + 8);
-@@ -183,6 +185,112 @@
+@@ -193,6 +195,112 @@
      return true;
  }
- 
+
 +struct DtmVariantFile {
 +    const char *path;
 +    const char *name;
@@ -129,7 +128,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
  bool prepare_dtm_mod() {
      if (g_dtm_mod_directory.empty()) return true;
      const auto archive = find("RDH_2.HUG");
-@@ -191,6 +299,13 @@
+@@ -201,6 +309,13 @@
          return false;
      }
      g_dtm_archive_sector = archive->sector;
@@ -143,8 +142,8 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
      bool present = false;
      for (std::size_t i = 0; i < dtm_resources.size(); ++i) {
          const auto &resource = dtm_resources[i];
-@@ -229,6 +344,16 @@
- 
+@@ -239,6 +354,16 @@
+
  void apply_dtm_mod(std::uint32_t sector, void *out, std::size_t got) {
      const std::uint64_t start = std::uint64_t{sector} * kSector;
 +    if (g_dtm_variant) {
@@ -160,7 +159,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
      for (std::size_t i = 0; i < dtm_resources.size(); ++i) {
          const auto &data = g_dtm_overlays[i];
          if (data.empty()) continue;
-@@ -405,6 +530,7 @@
+@@ -421,6 +546,7 @@
  bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe) {
      g_road_america.reset();
      g_dtm_overlays = {};
@@ -168,7 +167,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
      g_reader = std::move(reader);
      g_probe = std::move(probe);
      g_size = size;
-@@ -429,6 +555,19 @@
+@@ -448,6 +574,19 @@
      if (!prepare_road_america() || !prepare_dtm_mod()) return false;
      if (!os::env("PS2_DISC_CHECK").empty()) self_check();
      return true;
@@ -186,25 +185,23 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +    }
 +    return false;
  }
- 
+
  bool is_open() { return static_cast<bool>(g_reader); }
-diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
-@@ -35,6 +35,7 @@
+@@ -40,6 +40,7 @@
  void set_dtm_mod_directory(const std::string &folder);
  bool road_america_enabled();
  void road_america_path(std::uint32_t address);
 +bool dtm_variant_record(std::uint32_t frame);
  std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch);
- std::optional<Entry> find(const std::string &path);
- std::uint32_t layer1_start();
-diff --git a/recomp/codegen.cpp b/recomp/codegen.cpp
+ std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
+ std::optional<Entry> find(const std::string &path, int layer);  // sceCdLayerSearchFile: layer 1's entry when it has one
 --- a/recomp/codegen.cpp
 +++ b/recomp/codegen.cpp
-@@ -214,11 +214,12 @@
+@@ -216,11 +216,12 @@
          label_after_slots();
- 
+
          out_.str({});
 -        const bool track_hooks = !relocatable_ && !options_.live_stamp &&
 +        const bool asset_hooks = !relocatable_ && !options_.live_stamp &&
@@ -217,7 +214,7 @@ diff --git a/recomp/codegen.cpp b/recomp/codegen.cpp
          out_ << "\nnamespace gen {\n\nusing namespace ps2;\n\n";
          out_ << "const std::uint16_t " << table_name(u) << "[" << (layout_.size() / 4) << "] = {";
          std::vector<std::uint16_t> dense(layout_.size() / 4, 0);
-@@ -251,7 +252,9 @@
+@@ -253,7 +254,9 @@
              }
              if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
              const Insn i = at(a);

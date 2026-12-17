@@ -1,38 +1,41 @@
 --- a/recomp/vurecomp_gen.cpp
 +++ b/recomp/vurecomp_gen.cpp
-@@ -500,6 +500,7 @@
- 
- std::string generate(const Program &p, std::string &name) {
-     name.clear();
+@@ -686,6 +686,7 @@
+         }
+     }
+     const Program &p = dyn ? merged : p0;
 +    const bool efu_timing = p.unit == 1 && ps2::vu::toca_efu_program(p.code.data(), p.entry);
-     const std::uint32_t kMask = p.unit == 0 ? 4095u : 16383u;
-     const std::vector<std::uint32_t> pcs = ps2::vu::reachable(p.code.data(), kMask, p.entry);
-     const ps2::vu::StallPlan plan = ps2::vu::stall_plan(p.code.data(), kMask, pcs, p.entry);
-@@ -512,6 +513,9 @@
+     const ps2::vu::StallPlan plan = ps2::vu::stall_plan(p.code.data(), kMask, pcs, p.entry, dyn ? &calls.targets : nullptr);
+     if (!plan.ok) return {};
+     std::set<std::uint32_t> in(pcs.begin(), pcs.end());
+@@ -698,6 +699,9 @@
          Lower l;
-         if (!(hi & 0x80000000u)) l = lower(lo, pc, kMask, p.unit == 0);
+         if (!(hi & 0x80000000u)) l = lower(lo, pc, kMask, p.unit == 0, p.unit == 1);
          if (ps2::vu::branch_in_delay_slot(p.code.data(), kMask, pc)) l.supported = false;
 +        // The timing state is local to this compiled program. Let the interpreter
 +        // handle a variant whose control flow could leave it before the end.
 +        if (efu_timing && (!l.supported || l.jump)) return {};
          any_status = any_status || l.reads_status;
+         any_status_low = any_status_low || l.reads_status_low;
          any_flags = any_flags || l.reads_flags;
-         any_q = any_q || l.code.find("fl.end_q(") != std::string::npos;
-@@ -606,6 +610,7 @@
-     name = std::format("vu{}_{:016X}", p.unit, p.key);
-     std::string o = std::format("void {}(Vu0Regs &r, std::uint8_t *mem) {{\n    FlagPipe fl;\n    fl.start(r);\n    bool pend = false, pendj = false, ending = false;\n    std::uint32_t jpc = 0;\n    (void)pend;\n    (void)pendj;\n    (void)ending;\n    (void)jpc;\n",
-                                 name);
+@@ -987,6 +991,7 @@
+     // games every call starts so).
+     std::string o = head + std::string(late_flags ? "    FlagPipeV fl;\n" : "    FlagPipe fl;\n") + std::string("    fl.start(r);\n    bool pend = false, pendj = false, ending = false;\n    std::uint32_t jpc = 0;\n    (void)pend;\n    (void)pendj;\n    (void)ending;\n    (void)jpc;\n") +
+                     (moved ? std::format("    const std::uint32_t sh = (vu::entry() - {}u) & {}u;\n    (void)sh;\n", p.entry & kMask, kMask) : std::string());
 +    if (efu_timing) o += "    EfuPipe ep;\n    const bool timed_p = vu::toca_efu_enabled();\n";
      if (p.unit == 0) o += "    std::uint32_t steps = 0;\n";
+     if (dyn) o += "    const Vu0Regs saved = r;\n    std::uint8_t saved_mem[4096];\n    std::memcpy(saved_mem, mem, sizeof saved_mem);\n";
      if (!delay.empty()) o += "    std::uint16_t bk = 0, next_bk = 0;\n    unsigned bi = 0;\n    (void)bk;\n    (void)next_bk;\n    (void)bi;\n";
-     // An instruction whose stall depends on the path that led to it reads the pipeline state index `st` the edges set.
-@@ -629,10 +634,16 @@
-         for (std::int64_t s : successors(pc)) out_live = out_live || s < 0 || !in.count(static_cast<std::uint32_t>(s)) || live_in[static_cast<std::uint32_t>(s)];
-         const Upper u = upper(hi, any_status ? true : (any_flags && out_live), p.unit == 0);
+@@ -1019,6 +1024,8 @@
+         const bool site_live = any_status || any_status_low || out_live;
+         const Upper u = upper(hi, site_live, p.unit == 0, flag_mode);
          const Lower &l = lowers[pc];
 +        const unsigned p_op = efu_timing ? ps2::vu::efu_opcode(lo, hi) : 0;
 +        const unsigned p_latency = ps2::vu::efu_latency(p_op);
          std::string body;
+         if (lazy) {
+             Lanes lanes{};
+@@ -1028,6 +1035,10 @@
          if (const auto kb = keep_bk.find(pc); kb != keep_bk.end()) body += std::format("next_bk = r.vi[{}]; ", kb->second);
          body += u.pre;
          std::string lcode = l.code;
@@ -43,58 +46,58 @@
          if (const auto d = delay.find(pc); d != delay.end()) {
              for (int reg = 1; reg < 16; ++reg) {
                  if (d->second == 2) replace_all(lcode, std::format("r.vi[{}]", reg), std::format("(bi == {} ? bk : r.vi[{}])", reg, reg));
-@@ -655,6 +666,8 @@
-         if (plan.tracked[pc >> 3]) o += std::format("{}: {{ {}fl.t += 1u + ks_{:04X}[st]; ", label(pc), stop, pc);
-         else if (stall) o += std::format("{}: {{ {}fl.t += {}u; ", label(pc), stop, 1 + stall);
-         else o += std::format("{}: {{ {}++fl.t; ", label(pc), stop);
-+        if (p_latency || p_op == 0x7B) o += "ep.wait(r, fl.t); ";
-+        else if (p_op == 0x64) o += "ep.sync(r, fl.t); ";
+@@ -1061,6 +1072,8 @@
+                                                      : std::string("++fl.t; ");
+         // an instruction that reads Q brings the quotient up to date first, on both ways into a split slot
+         std::string qread;
++        if (p_latency || p_op == 0x7B) qread = "ep.wait(r, fl.t); ";
++        else if (p_op == 0x64) qread = "ep.sync(r, fl.t); ";
          if (any_q && ps2::vu::reads_q(hi)) {
-             const ps2::vu::QRead kind = ps2::vu::q_read_kind(p.code.data(), kMask, pc);
-             if (kind == ps2::vu::kQNew) o += "fl.flush_q(r); ";
-@@ -697,6 +710,10 @@
+             const ps2::vu::QRead kind = ps2::vu::q_read_kind(p.code.data(), kMask, pcs, p.entry, pc);
+             if (kind == ps2::vu::kQNew) qread = "fl.flush_q(r); ";
+@@ -1132,6 +1145,10 @@
+     if (any_q) {
          replace_all(o, "vu::interpret(", "fl.flush_q(r); vu::interpret(");
          replace_all(o, "r.tpc = ", "fl.flush_q(r); r.tpc = ");
-     }
++    }
 +    if (efu_timing) {
 +        replace_all(o, "vu::interpret(", "ep.flush(r); vu::interpret(");
 +        replace_all(o, "r.tpc = ", "ep.flush(r); r.tpc = ");
-+    }
+     }
      if (p.unit == 0) {
          replace_all(o, "qword(mem,", "qword<255u>(mem,");
-         replace_all(o, "vu::kick(1,", "vu::kick(0,");
-@@ -712,7 +729,7 @@
- 
- // Bump this when the generated code changes in a way the headers do not show (a change in this file): libraries made earlier
- // are then left alone and built again (vu_live.cpp).
--const char *const kGeneratorVersion = "vurecomp 6";
-+const char *const kGeneratorVersion = "vurecomp 6 toca-efu-windshield";
- 
- Result generate_files(std::vector<Input> inputs, const fs::path &out_dir, std::uint64_t live_stamp, std::size_t per_file, bool with_targets) {
-     std::vector<Program> programs;
-@@ -803,6 +820,7 @@
- void kick(int unit, std::uint32_t address) {{ g_host.kick(unit, address); }}
+@@ -1181,7 +1198,7 @@
+ // are then left alone and built again (vu_live.cpp). 16: VU1 programs keyed by program_key_moved, with the shift `sh` in them.
+ // 17: a read of Q decided from the program's own pairs only (q_read_kind with the entry), so one key always means one result.
+ // 19: VU0 programs that poll the EE in a branch to themselves are built to park there and go on at the CTC2 (#152).
+-const char *const kGeneratorVersion = "vurecomp 19";
++const char *const kGeneratorVersion = "vurecomp 19 toca-efu";
+
+ // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
+ // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
+@@ -1329,6 +1346,7 @@
  std::uint32_t top() {{ return g_host.top(); }}
  std::uint32_t itop() {{ return g_host.itop(); }}
+ std::uint32_t entry() {{ return g_host.entry(); }}
 +bool toca_efu_enabled() {{ return g_host.toca_efu_enabled(); }}
  }}
- 
+
  PS2_LIVE_EXPORT std::uint64_t ps2_vu_live_stamp() {{ return 0x{:016X}ull; }}
 --- a/runtime/src/vu_micro.cpp
 +++ b/runtime/src/vu_micro.cpp
-@@ -942,6 +942,11 @@
+@@ -1148,6 +1148,11 @@
  }
- 
+
  void run_entry(int unit, std::uint32_t pc);
 +
 +bool toca_efu_enabled() {
 +    static const bool enabled = os::env("PS2_TOCA_EFU_TIMING") == "1";
 +    return enabled;
 +}
- 
+
  bool g_chaining = false;
  std::int64_t g_chained = -1;
-@@ -1154,7 +1159,7 @@
+@@ -1362,7 +1367,7 @@
      const auto it = g_programs.find(key);
      e.function = it == g_programs.end() ? nullptr : it->second;
      e.jit = nullptr;
@@ -102,8 +105,8 @@
 +    const int jit_mode = toca_efu_program(g_vu1_code, address) && toca_efu_enabled() ? 0 : jit::mode();
      if (jit_mode == 2 || (jit_mode >= 1 && !e.function)) e.function = jit_program(key, address);
      else if (jit_mode == 3) e.jit = jit_program(key, address);
-     Candidate c = make_candidate(pcs);
-@@ -1186,11 +1191,13 @@
+     Candidate c = make_candidate(pcs, g_vu1_code);
+@@ -1408,12 +1413,14 @@
      Unit u = unit_of(n);
      Vu0Regs &r = *u.regs;
      if (g_scan[n]) scan_flags(n, u.code, u.code_mask + 1);
@@ -114,31 +117,23 @@
      vuops::FlagPipe pipe;
      pipe.start(r);
      u.pipe = &pipe;
+     u.start = address & u.code_mask;
 +    vuops::EfuPipe efu;
      std::uint32_t vf_ready[32][4] = {}, vi_ready[16] = {};
      std::uint32_t pc = address & u.code_mask, npc = (pc + 8u) & u.code_mask;
      bool ending = false;
-@@ -1213,12 +1220,13 @@
-         const std::uint32_t current = pc;
-         pc = npc;
-         npc = (npc + 8u) & u.code_mask;
--        if (clock) {
--            pipe.t = issue_cycle(d.use, pipe.t + 1u, vf_ready, vi_ready, pipe.q_ready);
--            retire(d.use, pipe.t, vf_ready, vi_ready);
--        } else {
--            ++pipe.t;
--        }
-+        ++pipe.t;
-+        if (clock) pipe.t = issue_cycle(d.use, pipe.t, vf_ready, vi_ready, pipe.q_ready);
+@@ -1443,6 +1450,10 @@
+         } else {
+             ++pipe.t;
+         }
 +        const unsigned p_op = timed_efu ? efu_opcode(lo, hi) : 0;
 +        const unsigned p_latency = efu_latency(p_op);
 +        if (p_latency || p_op == 0x7B) efu.wait(r, pipe.t);
 +        else efu.sync(r, pipe.t);
-+        if (clock) retire(d.use, pipe.t, vf_ready, vi_ready);
          read_q(u, pipe, r, current, hi);
          fast_upper(r, d, out);
          std::uint16_t was[16];
-@@ -1229,7 +1237,9 @@
+@@ -1453,7 +1464,9 @@
          } else {
              bool branch = false;
              std::uint32_t target = npc;
@@ -148,7 +143,7 @@
              if (branch) npc = target;
              if (branch && record_jumps && n == 1 && ((lo >> 25) == 0x24u || (lo >> 25) == 0x25u)) lookup(target);
          }
-@@ -1259,6 +1269,7 @@
+@@ -1483,6 +1496,7 @@
          r.vi[0] = 0;
          if (ending) {
              pipe.flush_q(r);
@@ -158,36 +153,37 @@
          }
 --- a/runtime/src/vu_live.cpp
 +++ b/runtime/src/vu_live.cpp
-@@ -113,7 +113,7 @@
-     const auto stamp = reinterpret_cast<StampFn>(lb::find_symbol(library, "ps2_vu_live_stamp"));
+@@ -117,7 +117,7 @@
      const auto init = reinterpret_cast<InitFn>(lb::find_symbol(library, "ps2_vu_live_init"));
      if (!stamp || !init || stamp() != g->stamp) return false;  // stays loaded: it cannot be unloaded safely, and it is rare
--    static const LiveHost host = {&ps2::vu::interpret, &ps2::vu::kick, &ps2::vu::top, &ps2::vu::itop};
-+    static const LiveHost host = {&ps2::vu::interpret, &ps2::vu::kick, &ps2::vu::top, &ps2::vu::itop, &ps2::vu::toca_efu_enabled};
+     crash::note_live_library(crash::Thread::LiveVu, reinterpret_cast<const void *>(init));  // a crash in it is named as live VU code
+-    static const LiveHost host = {&ps2::vu::interpret, &ps2::vu::kick, &ps2::vu::top, &ps2::vu::itop, &ps2::vu::entry};
++    static const LiveHost host = {&ps2::vu::interpret, &ps2::vu::kick, &ps2::vu::top, &ps2::vu::itop, &ps2::vu::entry, &ps2::vu::toca_efu_enabled};
      std::uint32_t n = 0;
      const Program *table = init(&host, &n);
      std::lock_guard lock(g->mutex);
 --- a/runtime/include/ps2/vu_ops.hpp
 +++ b/runtime/include/ps2/vu_ops.hpp
-@@ -26,6 +26,7 @@
- std::uint32_t itop();
- std::uint32_t itop(int unit);  // VU0 reads VIF0; the no-argument form retains the VU1 live-library ABI.
+@@ -31,6 +31,7 @@
+ // addresses it hands back (the program counter, the return address of a call, the place the interpreter goes on at).
+ std::uint32_t entry();
  void interpret(int unit, std::uint32_t pc);
 +bool toca_efu_enabled();
  // AOT VU0 checks for a host stop at the same interval as the reference loop.
  bool stopped();
- 
-@@ -40,13 +41,35 @@
+ // A compiled VU0 program that calls subroutines (vurecomp_gen.cpp, vu0_calls): the key of the program that starts at `entry` in the VU0
+@@ -50,14 +51,36 @@
  void register_programs(const Program *programs, std::uint32_t count);
- 
+
  // The functions of the runner that generated code calls. A library made while the game runs (runtime/src/vu_live.cpp) is not
--// linked to the runner: it gets these four in a table when it is loaded.
+-// linked to the runner: it gets these five in a table when it is loaded.
 +// linked to the runner: it gets these functions in a table when it is loaded.
  struct LiveHost {
      void (*interpret)(int unit, std::uint32_t pc);
      void (*kick)(int unit, std::uint32_t address);
      std::uint32_t (*top)();
      std::uint32_t (*itop)();
+     std::uint32_t (*entry)();
 +    bool (*toca_efu_enabled)();
  };
 +
@@ -211,13 +207,13 @@
 +    constexpr unsigned latency[] = {11, 18, 18, 24, 54, 54, 12, 0, 12, 18, 12, 0, 29, 54, 44};
 +    return op >= 0x70u && op <= 0x7Eu ? latency[op - 0x70u] : 0;
 +}
- 
+
  inline std::uint32_t lower_major(std::uint32_t lo) { return lo >> 25; }
  // Flag reads, ILW/ILWR, and XTOP/XITOP bypass the VI delay seen by branch operands.
-@@ -1000,4 +1023,38 @@
-     }
- }
- 
+@@ -1465,4 +1488,38 @@
+ PS2_VU_INLINE void vefu(unsigned, Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) { efu(r, index, fs, fsf); }
+ #endif
+
 -}
 +struct EfuPipe {
 +    std::uint32_t ready = 0;
@@ -252,5 +248,187 @@
 +        ready = 0;
 +    }
 +};
++
++}
+--- The clean-up of the compiled VU1 programs, done late ----
+-//
+-// vfix does two things: an exponent of 255 becomes the largest float, and a denormal becomes a zero with its sign. The processor can do
+-// the second one by itself: with the DAZ bit of MXCSR set ("denormals are zero"), every float instruction reads a denormal operand as a
+-// zero with its sign. So inside a compiled program, which runs with DAZ set, a result only needs the first half at once (vclamp, two
+-// instructions instead of six); a denormal may stay in the value, because every add, subtract and multiply that reads it sees the zero
+-// it stands for. The flags see the same too (zero is "exponent 0", the sign bit is the same). Only where the bits themselves are read
+-// (a store to memory, MAX, MINI, ABS, ITOF, MOVE, MTIR, the end of the program ...) the generator puts the second half first (vflush),
+-// for exactly the lanes an add, subtract or multiply wrote since. Rounding is untouched: DAZ changes how operands are read, never how a
+-// result is rounded (the flush-to-zero bit, which does, stays off: it disagrees with vfix for products just below the smallest normal
+-// number).
+-//
+-// What keeps this exact against the compiler, which assumes the default MXCSR:
+-//  - every float instruction of a program is in its body function, which is never inlined into the function that sets and restores
+-//    MXCSR, and the calls that leave the body (XGKICK, the elementary-function unit) go through functions that put MXCSR back for the
+-//    time of the call; a hop to the interpreter is done after the body has returned;
+-//  - the compiler works out arithmetic on constants with the default rules, so no denormal constant may reach a float instruction:
+-//    every value that becomes an operand goes through vopaque (no instruction, but the compiler no longer knows the value), except the
+-//    constant vf00 and what comes from it alone (whole numbers) and the I register after a full vfix.
+-// Without SSE4.1 (and on other processors) nothing changes: the helpers below are the old eager ones and vflush does nothing.
+-#if defined(__SSE4_1__) && !defined(PS2_VU_NO_DAZ)
+-#define PS2_VU_DAZ 1
+-#else
+-#define PS2_VU_DAZ 0
+-#endif
+-
+-inline constexpr std::uint32_t kNoHop = 0xFFFFFFFFu;
+-// The operands of a program that cleans every result at once (vurecomp_gen.cpp, `worth`), with or without SSE4.1.
+-PS2_VU_INLINE v4u vshadow_eager(const Reg128 &r) { return vfix(vload(r)); }
+-PS2_VU_INLINE v4u vqd_eager(std::uint32_t q) { return vfix(vsplat(q)); }
+-PS2_VU_INLINE void vhop(std::uint32_t &hop, std::uint32_t pc) { hop = pc; }
+-
+-#if PS2_VU_DAZ
+-#define PS2_VU_BODY static __attribute__((noinline))
+-inline constexpr unsigned kMxcsrDaz = 0x0040u;
+-PS2_VU_INLINE v4u vopaque(v4u x) {
+-    __m128i t = (__m128i)x;
+-    __asm__("" : "+x"(t));
+-    return (v4u)t;
+-}
+-// An exponent of 255 (any mantissa) becomes the largest float with the same sign; everything else, denormals included, is left alone.
+-// Unsigned, only a negative number with exponent 255 is above 0xFF7FFFFF; signed, only a positive one is above 0x7F7FFFFF.
+-// vflush_value(vclamp(x)) is vfix(x) on every one of the 2^32 inputs (tests/test_vu_cleanup.cpp).
+-PS2_VU_INLINE v4u vclamp(v4u x) {
+-    return (v4u)_mm_min_epi32(_mm_min_epu32((__m128i)x, _mm_set1_epi32(static_cast<int>(0xFF7FFFFFu))), _mm_set1_epi32(0x7F7FFFFF));
+-}
+-// The same for the result of an add, subtract or multiply, done with float instructions (MINPS, MAXPS), so that a result on its way
+-// from one float instruction to the next does not go through the integer side of the processor and back (a cycle each way on
+-// today's processors; measured on a Zen 3, a multiply-add chain takes 9.1 instead of 13.0 ticks per step). Such a result is never
+-// a NaN: no operand of the arithmetic has an exponent of 255 (every one of them went through vclamp, vfix or this), and without an
+-// infinity among the operands a sum or product is a finite number or an infinity. So the two instructions only pick: plus infinity
+-// becomes the largest float, minus infinity the largest negative one, everything else is below and above the limits and stays (a
+-// zero keeps its sign; a denormal counts as zero in the comparison and comes out as itself or as that zero, which is the same to
+-// everything after it). vflush_value(vclamp_result(x)) is vfix(x) on every input that is not a NaN, with the denormals-are-zero
+-// bit set (tests/test_vu_cleanup.cpp). Never for a value loaded from a register or from memory: that may be a NaN, which MINPS
+-// would turn into the positive limit whatever its sign.
+-PS2_VU_INLINE v4u vclamp_result(v4f x) {
+-    return (v4u)_mm_max_ps(_mm_min_ps((__m128)x, _mm_castsi128_ps(_mm_set1_epi32(0x7F7FFFFF))), _mm_castsi128_ps(_mm_set1_epi32(static_cast<int>(0xFF7FFFFFu))));
+-}
+-// The second half, for the lanes in `lanes` (all bits of a lane set): exponent 0 becomes a zero with its sign.
+-PS2_VU_INLINE v4u vflush_value(v4u x, v4u lanes) {
+-    const __m128i xi = (__m128i)x;
+-    const __m128i tiny = _mm_cmpgt_epi32(_mm_set1_epi32(0x00800000), _mm_and_si128(xi, _mm_set1_epi32(0x7FFFFFFF)));
+-    return (v4u)_mm_andnot_si128(_mm_and_si128(tiny, (__m128i)(lanes & 0x7FFFFFFFu)), xi);
+-}
+-PS2_VU_INLINE void vflush(Reg128 &r, v4u lanes) { vstore(r, vflush_value(vload(r), lanes)); }
+-// The second half done by the processor itself, where the generator knows the "denormals are zero" bit is set (`daz_in`): a
+-// multiply by one reads a denormal as the zero with its sign it stands for and gives that zero; every other number comes out as
+-// it went in (a multiply by one is exact, and the value is never a NaN or an infinity: the lanes flushed hold results of vclamp_result
+-// only). One float instruction, and a blend for some of the lanes, instead of four integer ones. The one is opaque, or the
+-// compiler would drop the multiply. vflush_mul_value(x, lanes) is vflush_value(x, lanes) on every input whose exponent is not 255,
+-// with the bit set (tests/test_vu_cleanup.cpp).
+-PS2_VU_INLINE v4u vflush_mul_value(v4u x, v4u lanes) { return vsel(x, (v4u)((v4f)x * (v4f)vopaque(vsplat(0x3F800000u))), lanes); }
+-PS2_VU_INLINE void vflushd(Reg128 &r, v4u lanes) { vstore(r, vflush_mul_value(vload(r), lanes)); }
+-PS2_VU_INLINE v4u vshadow(const Reg128 &r) { return vopaque(vclamp(vload(r))); }
+-PS2_VU_INLINE v4u vqd(std::uint32_t q) { return vopaque(vclamp(vsplat(q))); }
+-PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vopaque(vclamp_result((v4f)a + (v4f)b)); }
+-PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vopaque(vclamp_result((v4f)a - (v4f)b)); }
+-PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vopaque(vclamp_result((v4f)a * (v4f)b)); }
+-PS2_VU_INLINE v4u vmaddd(v4u acc, v4u a, v4u b) { return vaddd(acc, vclamp_result((v4f)a * (v4f)b)); }
+-PS2_VU_INLINE v4u vmsubd(v4u acc, v4u a, v4u b) { return vsubd(acc, vclamp_result((v4f)a * (v4f)b)); }
+-// MXCSR as the caller of a program has it. Reading it (STMXCSR) costs far more than the instruction: it has to wait until every float
+-// instruction before it has left the processor, and with the value coming out of it the program's own float instructions cannot start
+-// before that either (measured on a Zen 3: about 50 cycles per program call, more than the late clean-up saves in a short program).
+-// So it is read once per thread and kept; writing a value that is already known costs next to nothing. This rests on the calling
+-// conventions of x86-64 (System V and Windows alike): the control bits of MXCSR belong to the caller and every function leaves them
+-// as it found them, so on one thread they are the same at every call unless some code switches the float mode of the thread for good,
+-// and nothing in the runtime touches MXCSR. Builds with assertions check it at every call. The six status bits are free for any
+-// function to change, so putting old ones back is allowed. (A value of 0, every float exception switched on, is read every time.)
+-inline constexpr unsigned kMxcsrStatus = 0x003Fu;
+-inline thread_local unsigned t_vu_csr = 0;
+-PS2_VU_INLINE unsigned vcsr() {
+-    if (t_vu_csr == 0) [[unlikely]] t_vu_csr = _mm_getcsr();
+-    assert((_mm_getcsr() | kMxcsrStatus) == (t_vu_csr | kMxcsrStatus));
+-    return t_vu_csr;
+-}
+-struct VuDaz {
+-    unsigned csr;
+-    bool on = true;  // false once the body has put MXCSR back itself (vkick_last)
+-    VuDaz() : csr(vcsr()) { _mm_setcsr(csr | kMxcsrDaz); }
+-    ~VuDaz() {
+-        if (on) _mm_setcsr(csr);
+-    }
+-    VuDaz(const VuDaz &) = delete;
+-    VuDaz &operator=(const VuDaz &) = delete;
++struct EfuPipe {
++    std::uint32_t ready = 0;
++    std::uint32_t result = 0;
++
++    PS2_VU_INLINE void wait(Vu0Regs &r, std::uint32_t &cycle) {
++        // WAITP and another EFU instruction may issue one cycle before P retires.
++        if (!ready) return;
++        cycle = std::max(cycle, ready - 1);
++        flush(r);
++    }
++
++    PS2_VU_INLINE void sync(Vu0Regs &r, std::uint32_t cycle) {
++        if (ready && cycle >= ready) flush(r);
++    }
++
++    PS2_VU_INLINE void enqueue(Vu0Regs &r, std::uint32_t previous, std::uint32_t cycle, unsigned latency) {
++        result = r.p;
++        r.p = previous;
++        ready = cycle + latency;
++    }
++
++    PS2_VU_INLINE void issue(Vu0Regs &r, std::uint32_t cycle, unsigned op, unsigned fs, unsigned fsf, unsigned latency) {
++        const std::uint32_t previous = r.p;
++        efu(r, op, fs, fsf);
++        if (latency) enqueue(r, previous, cycle, latency);
++    }
++
++    PS2_VU_INLINE void flush(Vu0Regs &r) {
++        if (!ready) return;
++        r.p = result;
++        ready = 0;
++    }
+ };
+-inline __attribute__((noinline)) void vkick(unsigned csr, int unit, std::uint32_t address) {
+-    _mm_setcsr(csr);
+-    vu::kick(unit, address);
+-    _mm_setcsr(csr | kMxcsrDaz);
+-}
+-// The last XGKICK of a run: no add, subtract or multiply follows it on any path (the generator says so), so MXCSR stays as the caller
+-// has it for the rest of the body.
+-inline __attribute__((noinline)) void vkick_last(VuDaz &daz, int unit, std::uint32_t address) {
+-    _mm_setcsr(daz.csr);
+-    daz.on = false;
+-    vu::kick(unit, address);
+-}
+-inline __attribute__((noinline)) void vefu(unsigned csr, Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) {
+-    _mm_setcsr(csr);
+-    efu(r, index, fs, fsf);
+-    _mm_setcsr(csr | kMxcsrDaz);
+-}
+-#else
+-#define PS2_VU_BODY static inline __attribute__((always_inline))
+-PS2_VU_INLINE v4u vopaque(v4u x) { return x; }
+-PS2_VU_INLINE v4u vclamp(v4u x) { return vfix(x); }
+-PS2_VU_INLINE v4u vclamp_result(v4f x) { return vfix((v4u)x); }
+-PS2_VU_INLINE v4u vflush_value(v4u x, v4u) { return x; }
+-PS2_VU_INLINE void vflush(Reg128 &, v4u) {}
+-PS2_VU_INLINE v4u vflush_mul_value(v4u x, v4u) { return x; }
+-PS2_VU_INLINE void vflushd(Reg128 &, v4u) {}
+-PS2_VU_INLINE v4u vshadow(const Reg128 &r) { return vfix(vload(r)); }
+-PS2_VU_INLINE v4u vqd(std::uint32_t q) { return vfix(vsplat(q)); }
+-PS2_VU_INLINE v4u vaddd(v4u a, v4u b) { return vaddn(a, b); }
+-PS2_VU_INLINE v4u vsubd(v4u a, v4u b) { return vsubn(a, b); }
+-PS2_VU_INLINE v4u vmuld(v4u a, v4u b) { return vmuln(a, b); }
+-PS2_VU_INLINE v4u vmaddd(v4u acc, v4u a, v4u b) { return vmaddn(acc, a, b); }
+-PS2_VU_INLINE v4u vmsubd(v4u acc, v4u a, v4u b) { return vmsubn(acc, a, b); }
+-struct VuDaz {
+-    unsigned csr = 0;
+-};
+-PS2_VU_INLINE void vkick(unsigned, int unit, std::uint32_t address) { vu::kick(unit, address); }
+-PS2_VU_INLINE void vkick_last(VuDaz &, int unit, std::uint32_t address) { vu::kick(unit, address); }
+-PS2_VU_INLINE void vefu(unsigned, Vu0Regs &r, unsigned index, unsigned fs, unsigned fsf) { efu(r, index, fs, fsf); }
+-#endif
+-
+-}
 +
 +}

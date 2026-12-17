@@ -1,4 +1,3 @@
-diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -16,6 +16,7 @@
@@ -6,10 +5,10 @@ diff --git a/CMakeLists.txt b/CMakeLists.txt
  set(PS2_RUNTIME_LIB "" CACHE FILEPATH "libps2runtime.a built earlier from this source tree (scripts/runtime.sh); a game links it instead of compiling the runtime again")
  set(PS2_LIBCHDR_DIR "" CACHE PATH "Optional libchdr source directory for native DVD CHD support")
 +option(PS2_EMBED_COMPILER_PATH "Use the build compiler path as a live compiler fallback" ON)
- 
- if(WIN32)
-     add_link_options(-static-libgcc -static-libstdc++)
-@@ -105,23 +106,28 @@
+
+ # ps2run.exe with no DLL next to it (SDL2 and winpthread linked in): the single-file pack (scripts/extract_disc.py bundle). The normal Windows build
+ # keeps SDL2.dll beside the program.
+@@ -130,23 +131,28 @@
                  DEPENDS runtime/include/ps2/${hdr}.hpp cmake/embed.cmake)
              target_sources(ps2runtime PRIVATE "${live_hdr}")
          endforeach()
@@ -45,7 +44,6 @@ diff --git a/CMakeLists.txt b/CMakeLists.txt
      if(PS2_PREBUILT)
          target_link_libraries(ps2runtime INTERFACE "$<LINK_ONLY:chdr-static>")
      else()
-diff --git a/host/dvd_read.cpp b/host/dvd_read.cpp
 --- a/host/dvd_read.cpp
 +++ b/host/dvd_read.cpp
 @@ -1,4 +1,7 @@
@@ -53,11 +51,11 @@ diff --git a/host/dvd_read.cpp b/host/dvd_read.cpp
 +#ifdef PS2_DVD_CHD
  #include "dvd_chd.hpp"
 +#endif
- 
+
  #ifdef _WIN32
  #include <fcntl.h>
 @@ -10,8 +13,9 @@
- 
+
  // Setup reads from one open image. The first line is the decoded size. Each
  // request is a byte offset and count, followed by exactly that many bytes.
 -int serve(const std::string &path) {
@@ -71,7 +69,7 @@ diff --git a/host/dvd_read.cpp b/host/dvd_read.cpp
 @@ -34,6 +38,18 @@
      return std::ferror(stdin) ? 2 : 0;
  }
- 
+
 +int serve(const std::string &path) {
 +    std::error_code error;
 +    if (std::filesystem::is_directory(ps2::os::path(path), error))
@@ -85,12 +83,11 @@ diff --git a/host/dvd_read.cpp b/host/dvd_read.cpp
 +}
 +
  }
- 
+
  #ifdef _WIN32
-diff --git a/host/main.cpp b/host/main.cpp
 --- a/host/main.cpp
 +++ b/host/main.cpp
-@@ -780,12 +780,15 @@
+@@ -742,12 +742,15 @@
          argv = utf8_argv.data();
      }
  #endif
@@ -110,31 +107,29 @@ diff --git a/host/main.cpp b/host/main.cpp
          return ps2::disc::write_dvd_chd(argv[2], stdout) ? 0 : 2;
  #else
          std::fprintf(stderr, "[disc] This runner was built without DVD CHD support.\n");
-diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
 @@ -22,6 +22,7 @@
  using Probe = std::function<bool(std::uint64_t offset, std::size_t size)>;
- 
+
  bool open(const std::string &path);
 +bool write_dvd_folder(const std::string &path, std::FILE *output);
  #ifdef PS2_DVD_CHD
  bool write_dvd_chd(const std::string &path, std::FILE *output);
  #endif
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -2,6 +2,7 @@
- #include "ps2/hitch.hpp"
+@@ -4,6 +4,7 @@
  #include "ps2/os.hpp"
+ #include "disc_folder.hpp"
  #include "load_stats.hpp"
 +#include "toca_dvd_directory.hpp"
  #ifdef PS2_DVD_CHD
  #include "dvd_chd.hpp"
  #endif
-@@ -100,6 +101,14 @@
+@@ -114,6 +115,14 @@
  }
- 
+
  bool open(const std::string &path) {
 +    std::error_code error;
 +    if (std::filesystem::is_directory(os::path(path), error)) {
@@ -144,13 +139,13 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +            return image->read(offset, out, bytes);
 +        });
 +    }
+     if (path == kBundleSentinel && open_bundle(path)) return true;
  #ifdef PS2_DVD_CHD
      if (upper(os::utf8(os::path(path).extension())) == ".CHD") {
-         auto image = std::make_shared<DvdChd>();
-@@ -135,9 +144,10 @@
+@@ -150,9 +159,10 @@
      });
  }
- 
+
 -#ifdef PS2_DVD_CHD
 -bool write_dvd_chd(const std::string &path, std::FILE *output) {
 -    DvdChd image;
@@ -161,7 +156,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
      if (!image.open(path)) return false;
      std::vector<std::uint8_t> chunk(1024 * 1024);
      for (std::uint64_t offset = 0; offset < image.size(); offset += chunk.size()) {
-@@ -150,6 +160,16 @@
+@@ -165,6 +175,16 @@
          if (std::fwrite(chunk.data(), 1, count, output) != count) return false;
      }
      return std::fflush(output) == 0;
@@ -177,9 +172,7 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +    return write_dvd<DvdChd>(path, output);
  }
  #endif
- 
-diff --git a/runtime/src/toca_dvd_directory.hpp b/runtime/src/toca_dvd_directory.hpp
-new file mode 100644
+
 --- /dev/null
 +++ b/runtime/src/toca_dvd_directory.hpp
 @@ -0,0 +1,182 @@
@@ -365,8 +358,6 @@ new file mode 100644
 +};
 +
 +}
-diff --git a/runtime/src/toca_dvd_files.inc b/runtime/src/toca_dvd_files.inc
-new file mode 100644
 --- /dev/null
 +++ b/runtime/src/toca_dvd_files.inc
 @@ -0,0 +1,68 @@
@@ -438,17 +429,16 @@ new file mode 100644
 +    {17664, 1546313728, "RDH_0.HUG"},
 +    {773120, 1546352640, "RDH_1.HUG"},
 +    {1528576, 1546364928, "RDH_2.HUG"},
-diff --git a/scripts/disc.py b/scripts/disc.py
 --- a/scripts/disc.py
 +++ b/scripts/disc.py
 @@ -28,7 +28,7 @@
      return os.path.commonpath([base, target]) == base
- 
+
  
 -class ChdFile:
 +class DvdReader:
      """A read-only view of the decoded DVD, backed by the native CHD reader."""
- 
+
      max_read = 4 * 1024 * 1024
 @@ -36,7 +36,7 @@
      def __init__(self, path):
@@ -465,7 +455,7 @@ diff --git a/scripts/disc.py b/scripts/disc.py
              self.close()
 -            raise OSError(f'{path}: could not open DVD CHD') from error
 +            raise OSError(f'{path}: could not open DVD source') from error
- 
+
      def seek(self, offset):
          if offset < 0:
 @@ -93,8 +93,8 @@
@@ -479,16 +469,15 @@ diff --git a/scripts/disc.py b/scripts/disc.py
              self.size = self.file.size
          else:
              self.file = open(path, 'rb')
-diff --git a/scripts/port.sh b/scripts/port.sh
 --- a/scripts/port.sh
 +++ b/scripts/port.sh
 @@ -9,7 +9,7 @@
- 
+
  usage() {
    cat <<'EOF'
 -usage: scripts/port.sh <name> <game.iso | game.chd | game.bin | game.cue | game.zip | game.7z> [options]
 +usage: scripts/port.sh <name> <game.iso | game.chd | extracted-folder | game.bin | game.cue | game.zip | game.7z> [options]
- 
+
  Turns a PS2 disc image you own into a browser build in build/web-<name> and a
  native one in build/native-<name>. It reads the boot program named in
 @@ -24,8 +24,8 @@
@@ -599,8 +588,8 @@ diff --git a/scripts/port.sh b/scripts/port.sh
      echo "Verified decoded DVD SHA-256 $actual"
    fi
  fi
-@@ -134,7 +141,9 @@
- 
+@@ -139,7 +146,9 @@
+
  echo "== [1/6] disc"
  iso="$game/disc.iso"
 -if [ "$chd" = 1 ]; then
@@ -610,8 +599,8 @@ diff --git a/scripts/port.sh b/scripts/port.sh
    if [ "$windows" = 0 ]; then dir=$(cd "$(dirname "$source_path")" && pwd); else dir=$(cd "$(dirname "$source_path")" && pwd -W); fi
    iso="$dir/$(basename "$source_path")"
  elif [ -e "$iso" ]; then
-@@ -240,7 +249,7 @@
- 
+@@ -267,7 +276,7 @@
+
  build_native() {
    . "$here/cxx.sh"
 -  cxx_flags+=("${chd_flags[@]}")

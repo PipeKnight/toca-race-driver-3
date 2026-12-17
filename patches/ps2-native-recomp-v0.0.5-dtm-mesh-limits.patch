@@ -1,6 +1,6 @@
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -237,12 +237,12 @@
+@@ -246,12 +246,12 @@
  constexpr DtmVariantFile db5_shadow{"CARS\\SHADOWS\\DB5.SHD", "db5.shd", 16384, 0};
  constexpr std::array dtm_variant_files{
      DtmVariantFile{"CARDATA\\DTMX\\DTMX.JPK", "DTMX_EXT.JPK", 8 * 1024 * 1024, 0},

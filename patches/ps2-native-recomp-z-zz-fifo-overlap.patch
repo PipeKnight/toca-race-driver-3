@@ -1,0 +1,59 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -226,4 +226,7 @@
+ std::vector<BenchInfo> g_bench_info;
+ std::uint64_t g_vblanks = 0;
++// A slow one-page FIFO read may recur after the next large render target.
++bool g_early_fifo = false;
++std::uint32_t g_fifo_window = 0, g_fifo_hold = 0;
+
+ // PS2_BATCH_LOG=1: once per frame, why the drawing batches ended (docs/speed.md, "The arena dip")
+@@ -5017,4 +5020,8 @@
+     g_copy_words = (1u << 20) * g_scale * g_scale;
+     if (const int tile = std::atoi(os::env("PS2_TILE").c_str()); tile == 4 || tile == 8 || tile == 16) g_tile = tile;
++    const std::string early = os::env("PS2_EARLY_FIFO");
++    g_early_fifo = early.empty() ? (g_dx12_compiler && g_vendor_id == 0x10de) : early == "1";
++    g_fifo_window = g_fifo_hold = 0;
++    if (g_early_fifo) std::fprintf(stderr, "[gpu] Adaptive 1x FIFO scheduling enabled\n");
+     g_strips = os::env("PS2_GPU_STRIPS") == "1";
+     // PS2_GPU_STRIPS_RATIO: a batch gets lists per strip when they hold at most this many times the entries of its lists per tile (4 or more: always)
+@@ -5403,6 +5410,14 @@
+     const std::uint64_t key = cache.key;
+     if (b.key != ~0ull && b.key != key) {
++        const bool start_early = g_fifo_window && g_scale == 1 &&
++            b.prims.size() / kPrimWords >= 1600 &&
++            !g_live && !hw::enabled() && !g_bench.capturing && !g_profile_out;
+         g_why = kWhyKey;
+         emit_all();
++        if (start_early) {
++            // Preserve the existing batch boundary and original FIFO order.
++            g_fifo_window = 0;
++            submit();
++        }
+     }
+     int sroute = 0;
+@@ -5719,4 +5734,5 @@
+         g_exact.ns[0] = g_exact.ns[1] = 0;
+     }
++    if (g_fifo_window && !--g_fifo_window) g_fifo_hold = 0;
+     if (!g_bench.configured || g_bench.done) return;
+     ++g_vblanks;
+@@ -5792,5 +5808,6 @@
+     if (!g_pending.busy || g_pending.serial != serial) return false;
+     const bool diagnose = readback_log_enabled();
+-    const auto started = diagnose ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
++    const bool sample = g_early_fifo && g_scale == 1 && g_pending.bytes == 8192;
++    const auto started = (diagnose || sample) ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     wt::Scope s(wt::kWait);
+     while (g_pending.busy && !g_pending.ready) pump();
+@@ -5798,4 +5815,10 @@
+         static_cast<unsigned long long>(frame_count()), serial, g_pending.bytes,
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
++    // Require a substantial stall. Keep the next few transfers in this mode
++    // so a shorter wait after a successful overlap does not immediately undo it.
++    if (!sample || !g_pending.ready) g_fifo_hold = 0;
++    else if (std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(5)) g_fifo_hold = 4;
++    else if (g_fifo_hold) --g_fifo_hold;
++    g_fifo_window = g_fifo_hold ? 2 : 0;
+     const bool done = g_pending.ready;
+     collect_download();

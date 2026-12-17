@@ -1,7 +1,6 @@
-diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
 --- a/runtime/include/ps2/disc.hpp
 +++ b/runtime/include/ps2/disc.hpp
-@@ -36,7 +36,7 @@
+@@ -41,7 +41,7 @@
  bool road_america_enabled();
  void road_america_path(std::uint32_t address);
  bool dtm_variant_uses_legacy_sound(std::uint32_t mechanics_name);
@@ -9,11 +8,10 @@ diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
 +void update_cockpit_instruments(std::uint64_t frame);
  bool dtm_variant_record(std::uint32_t filename, std::uint32_t record);
  std::uint32_t road_america_member(std::uint32_t address, std::uint32_t scratch);
- std::optional<Entry> find(const std::string &path);
-diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
+ std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
 --- a/runtime/src/disc.cpp
 +++ b/runtime/src/disc.cpp
-@@ -263,9 +263,11 @@
+@@ -272,9 +272,11 @@
      std::vector<std::uint8_t> events;
      std::vector<std::uint8_t> db5_cameras;
      std::uint32_t event_archive_sector = 0;
@@ -24,11 +22,11 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
 +    std::array<std::array<std::uint32_t, 4>, 3> evo_digits{};
  };
  std::unique_ptr<DtmVariant> g_dtm_variant;
- 
-@@ -487,6 +489,19 @@
+
+@@ -496,6 +498,19 @@
          }
      }
- 
+
 +    constexpr std::string_view speed_version = "EVO7SPEED 1\r\n";
 +    const auto speed_path = root / "evo-speed.ini";
 +    mod->evo_speed = std::filesystem::exists(speed_path, file_error);
@@ -45,10 +43,10 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
      auto relative = dtm_variant_first_sector;
      for (std::size_t i = 0; i < mod->files.size(); ++i) {
          if (mod->files[i].empty()) continue;
-@@ -843,9 +858,66 @@
+@@ -861,9 +876,66 @@
      return false;
  }
- 
+
 -void update_db5_gauges(std::uint64_t frame) {
 -    if (!g_dtm_variant || !g_dtm_variant->db5_dials) return;
 +static void update_evo_speed(DtmVariant &mod, std::uint64_t frame) {
@@ -114,10 +112,9 @@ diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
      // The generated PS2M stores the identifiers as VIF NOP arguments. Only touch
      // aligned packets whose following command unpacks exactly three needle vertices.
      constexpr std::array<std::uint32_t, 2> kinds{0x5053, 0x5052};
-diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
 --- a/runtime/src/system.cpp
 +++ b/runtime/src/system.cpp
-@@ -384,7 +384,7 @@
+@@ -413,7 +413,7 @@
      latch_pads();
      quick::frame_check();
      apply_patches(false);
@@ -125,4 +122,4 @@ diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
 +    disc::update_cockpit_instruments(g_frames);
      track_words();
      ee::live::frame_tick();   // code windows that settled are translated in the background, finished libraries come in here (docs/gvz.md)
-     if (g_options.on_vblank) g_options.on_vblank();
+     path1_vblank_fence();

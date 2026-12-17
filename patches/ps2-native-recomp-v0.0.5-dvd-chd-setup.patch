@@ -1,7 +1,6 @@
-diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -116,6 +116,12 @@
+@@ -141,6 +141,12 @@
  if(PS2_LIBCHDR_DIR AND NOT EMSCRIPTEN)
      enable_language(C)
      add_subdirectory("${PS2_LIBCHDR_DIR}" libchdr EXCLUDE_FROM_ALL)
@@ -14,8 +13,6 @@ diff --git a/CMakeLists.txt b/CMakeLists.txt
      if(PS2_PREBUILT)
          target_link_libraries(ps2runtime INTERFACE "$<LINK_ONLY:chdr-static>")
      else()
-diff --git a/host/dvd_read.cpp b/host/dvd_read.cpp
-new file mode 100644
 --- /dev/null
 +++ b/host/dvd_read.cpp
 @@ -0,0 +1,48 @@
@@ -67,7 +64,6 @@ new file mode 100644
 +    return argc == 2 ? serve(argv[1]) : 2;
 +}
 +#endif
-diff --git a/scripts/disc.py b/scripts/disc.py
 --- a/scripts/disc.py
 +++ b/scripts/disc.py
 @@ -1,8 +1,10 @@
@@ -80,7 +76,7 @@ diff --git a/scripts/disc.py b/scripts/disc.py
 +import subprocess
  import sys
  import zipfile
- 
+
 @@ -24,6 +26,59 @@
      base = os.path.realpath(destination)
      target = os.path.realpath(os.path.join(base, path))
@@ -138,7 +134,7 @@ diff --git a/scripts/disc.py b/scripts/disc.py
 +        finally:
 +            self.process.stdout.close()
 +            self.process.wait()
- 
+
  
  class Layer:
 @@ -38,14 +93,22 @@
@@ -169,7 +165,7 @@ diff --git a/scripts/disc.py b/scripts/disc.py
 +        except BaseException:
 +            self.file.close()
 +            raise
- 
+
      def read(self, sector, count):
          self.file.seek(sector * SECTOR)
 @@ -244,7 +307,7 @@
@@ -223,19 +219,18 @@ diff --git a/scripts/disc.py b/scripts/disc.py
 +            image.file.close()
 +    except OSError as error:
 +        sys.exit(f'disc.py: {error}')
- 
+
  
  if __name__ == '__main__':
-diff --git a/scripts/port.sh b/scripts/port.sh
 --- a/scripts/port.sh
 +++ b/scripts/port.sh
 @@ -9,7 +9,7 @@
- 
+
  usage() {
    cat <<'EOF'
--usage: scripts/port.sh <name> <game.iso | game.bin | game.cue | game.zip | game.7z> [options]
+-usage: scripts/port.sh <name> <game.iso | game.bin | game.cue | game.zip | game.7z | game.chd> [options]
 +usage: scripts/port.sh <name> <game.iso | game.chd | game.bin | game.cue | game.zip | game.7z> [options]
- 
+
  Turns a PS2 disc image you own into a browser build in build/web-<name> and a
  native one in build/native-<name>. It reads the boot program named in
 @@ -24,6 +24,8 @@
@@ -318,8 +313,8 @@ diff --git a/scripts/port.sh b/scripts/port.sh
  setup=()
  [ "$web" = 1 ] || setup=(--native-only)
  if { [ "$web" = 1 ] && [ ! -f "$EMSDK/emsdk_env.sh" ]; } || [ ! -x "$tools/eerecomp" ] || [ ! -x "$tools/vurecomp" ]; then "$here/setup.sh" "${setup[@]}"; fi
-@@ -86,7 +134,10 @@
- 
+@@ -91,7 +139,10 @@
+
  echo "== [1/6] disc"
  iso="$game/disc.iso"
 -if [ -e "$iso" ]; then
@@ -330,10 +325,10 @@ diff --git a/scripts/port.sh b/scripts/port.sh
    echo "already in place"
  else
    case "${source_path,,}" in
-@@ -184,16 +235,12 @@
+@@ -211,16 +262,12 @@
  touch "$game/entries.txt"
  translate
- 
+
 -ninja_jobs=
 -if [ -n "${PS2_JOBS:-}" ]; then
 -  case "$PS2_JOBS" in ''|*[!0-9]*|0*) echo "PS2_JOBS=$PS2_JOBS: expected a positive number" >&2; exit 2 ;; esac
@@ -341,7 +336,7 @@ diff --git a/scripts/port.sh b/scripts/port.sh
 -fi
  . "$here/runtime.sh"
  . "$here/build_units.sh"
- 
+
  build_native() {
    . "$here/cxx.sh"
 +  cxx_flags+=("${chd_flags[@]}")

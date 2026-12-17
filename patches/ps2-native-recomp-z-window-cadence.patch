@@ -6,15 +6,15 @@
 +    // Exclude the initial partial second, F1 and changes of render scale.
 +    static bool mixed = true;
 +    static int sample_scale = 0;
-+    if (g_menu.is_open() || sample_scale != g_scale_now) mixed = true;
-+    sample_scale = g_scale_now;
++    if (g_menu.is_open() || sample_scale != cur_scale) mixed = true;
++    sample_scale = cur_scale;
      ++frames;
 @@ -1683,2 +1689,12 @@
      if (seconds < 1.0) return;
 +    const int target_hz = ps2::g_options.pal ? 50 : 60;
 +    if (!mixed) {
 +        const auto size = ps2::render_extent::read();
-+        if (!size.empty() && size.front() == '0' + g_scale_now) {
++        if (!size.empty() && size.front() == '0' + cur_scale) {
 +            const int tenths = static_cast<int>(10.0 * frames / seconds + 0.5);
 +            std::fprintf(stderr, "[video] cadence %dHz %s %d.%d\n",
 +                         target_hz, size.c_str(), tenths / 10, tenths % 10);
