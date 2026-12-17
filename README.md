@@ -1,5 +1,13 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.11
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.11)
+
+Download the Windows portable EXE or Easy Setup ZIP, Linux x64 AppImage or tarball, or the new macOS 15+ Apple Silicon DMG. Each package prepares the game from your own PS2 ISO.
+
+Linux packages target x86-64. SteamOS gameplay is unverified. On macOS, install the Xcode command line tools and Homebrew under /opt/homebrew, then run `brew install bash coreutils gnu-sed cmake ninja sdl2 pkgconf python`. The app uses ad hoc signing without Apple notarization. CI checks the mounted app and launcher. A full race and save reload on a Mac still need testing.
+
 ## Changes in v1.0.10
 
 The quick menu preserves buffered audio. The keyboard guide now shows the correct PS2 button labels. The updated PS2 runtime includes the shared display queue, interlaced frame transfer and exact vector math improvements. Auto Scale can now reduce internal resolution during a race. Allow time for setup to rebuild the local runtime and caches on the first launch after updating.
