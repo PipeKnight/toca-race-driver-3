@@ -56,9 +56,10 @@ jobs:
       - name: Apply controller patches to fresh upstream source
         shell: pwsh
         run: |
-          Expand-Archive -LiteralPath 'build/ci/ps2-native-recomp-v0.0.5.zip' -DestinationPath build/ci/controller-patch-test
+          $backend = (Import-PowerShellDataFile scripts/WindowsPreviewSources.psd1).Backend
+          Expand-Archive -LiteralPath (Join-Path 'build/ci' $backend.File) -DestinationPath build/ci/controller-patch-test
           $parent = (Resolve-Path 'build/ci/controller-patch-test').Path
-          $source = Join-Path $parent 'ps2-native-recomp-0.0.5'
+          $source = Join-Path $parent $backend.Directory
           if ($env:RUNNER_OS -eq 'Linux') {
             # Match the source normalization in AppRun before applying LF patches.
             $paths = @('runtime/src/system.cpp', 'runtime/src/quick_keys.inc', 'runtime/include/ps2/system.hpp', 'host/window.cpp', 'host/pad_test.cpp')
