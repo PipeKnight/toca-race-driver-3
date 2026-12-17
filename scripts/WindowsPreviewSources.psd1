@@ -50,6 +50,8 @@
         'ps2-native-recomp-z-native-spans.patch'
         'ps2-native-recomp-z-native-triangles.patch'
         'ps2-native-recomp-z-sdl-present.patch'
+        'ps2-native-recomp-racing-key-card.patch'
+        'ps2-native-recomp-z-quick-menu-audio.patch'
         'ps2-native-recomp-toca-auto-scale.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd.patch'
         'ps2-native-recomp-v0.0.5-dvd-chd-setup.patch'
