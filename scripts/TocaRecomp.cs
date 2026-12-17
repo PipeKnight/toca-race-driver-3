@@ -8,6 +8,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Windows.Forms;
 
 [assembly: AssemblyTitle("TOCA Race Driver 3 Recompilation")]
 [assembly: AssemblyDescription("Portable launcher for TOCA Race Driver 3 Recompilation")]
@@ -23,7 +24,7 @@ internal static class TocaRecomp
     private const string SupportPrefix = "support/";
 
     private const string Usage =
-        "Usage: TocaRecomp.exe --disc PATH [--data-dir PATH] [--setup-dir PATH]\n" +
+        "Double-click the EXE to choose or reopen a PS2 disc image.\nUsage: TocaRecomp-Windows-x64.exe --disc PATH [--data-dir PATH] [--setup-dir PATH]\n" +
         "                     [--windowed | --fullscreen] [--direct | --setup-only] [--road-america PATH]\n" +
         "                     [--dtm-mod PATH] [--no-save] [--frame-limit COUNT]\n\n" +
         "Run TOCA Race Driver 3 for Windows 11 x64 using your retail PS2 disc.\n" +
@@ -49,9 +50,10 @@ internal static class TocaRecomp
         "--help              Show this help message.\n" +
         "--version           Show the launcher version.";
 
+    [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length == 0 || Array.IndexOf(args, "--help") >= 0)
+        if (Array.IndexOf(args, "--help") >= 0)
         {
             Console.WriteLine(Usage);
             return 0;
@@ -64,28 +66,42 @@ internal static class TocaRecomp
 
         try
         {
-            return Launch(args);
+            int status = Launch(args);
+            if (status != 0 && args.Length == 0)
+                ShowFailure("Setup or launch stopped with code " + status + ". See the console for details.");
+            return status;
         }
         catch (ArgumentException error)
         {
             Console.Error.WriteLine(error.Message);
+            if (args.Length == 0) ShowFailure(error.Message);
             return 2;
         }
         catch (Win32Exception error)
         {
             Console.Error.WriteLine("Could not start the Windows launcher helper. " + error.Message);
+            if (args.Length == 0) ShowFailure(error.Message);
             return 3;
         }
         catch (IOException error)
         {
             Console.Error.WriteLine("Could not access the launcher files. " + error.Message);
+            if (args.Length == 0) ShowFailure(error.Message);
             return 3;
         }
         catch (UnauthorizedAccessException error)
         {
             Console.Error.WriteLine("Could not access the launcher files. " + error.Message);
+            if (args.Length == 0) ShowFailure(error.Message);
             return 3;
         }
+    }
+
+    private static void ShowFailure(string message)
+    {
+        if (Environment.UserInteractive && !Console.IsInputRedirected &&
+            Environment.GetEnvironmentVariable("RECOMPLAUNCHER") != "1")
+            MessageBox.Show(message, "TOCA Race Driver 3", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
     private static int Launch(string[] args)
@@ -174,6 +190,27 @@ internal static class TocaRecomp
             }
         }
 
+        string remembered = Path.Combine(data, "disc-path.txt");
+        bool standalone = Environment.GetEnvironmentVariable("RECOMPLAUNCHER") != "1";
+        if (args.Length == 0 && standalone)
+        {
+            if (File.Exists(remembered)) disc = File.ReadAllText(remembered).Trim();
+            if (string.IsNullOrEmpty(disc) || !Path.IsPathRooted(disc) || !File.Exists(disc))
+            {
+                if (!Environment.UserInteractive || Console.IsInputRedirected)
+                    throw new ArgumentException("Provide your disc path with --disc.");
+                using (var picker = new OpenFileDialog {
+                    Title = "Choose your TOCA Race Driver 3 PS2 disc image",
+                    Filter = "DVD images (*.iso;*.chd)|*.iso;*.chd",
+                    CheckFileExists = true,
+                    RestoreDirectory = true
+                })
+                {
+                    if (picker.ShowDialog() != DialogResult.OK) return 0;
+                    disc = picker.FileName;
+                }
+            }
+        }
         if (disc == null) throw new ArgumentException("Provide your disc path with --disc.");
         if (direct && setupOnly) throw new ArgumentException("Choose either --direct or --setup-only.");
         if (setup == null) setup = Path.Combine(data, "setup");
@@ -237,6 +274,13 @@ internal static class TocaRecomp
         using (Process helper = Process.Start(startInfo))
         {
             helper.WaitForExit();
+            if (helper.ExitCode == 0 && standalone && !inspectDisc && !noSave &&
+                roadAmerica == null && dtmMod == null && File.Exists(disc))
+            {
+                try { File.WriteAllText(remembered, Path.GetFullPath(disc)); }
+                catch (IOException) { Console.Error.WriteLine("Could not remember the disc path."); }
+                catch (UnauthorizedAccessException) { Console.Error.WriteLine("Could not remember the disc path."); }
+            }
             return helper.ExitCode;
         }
     }

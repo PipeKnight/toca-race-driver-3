@@ -86,7 +86,7 @@ try {
     [IO.File]::WriteAllText($backendInfo, ($info | ConvertTo-Json -Depth 4))
     $resources['support/WindowsBackend.json'] = $backendInfo
 
-    $options = @('/nologo', '/optimize+', '/target:exe', '/platform:x64', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll', "/out:`"$stagedExe`"")
+    $options = @('/nologo', '/optimize+', '/target:exe', '/platform:x64', '/reference:System.Windows.Forms.dll', '/reference:System.IO.Compression.dll', '/reference:System.IO.Compression.FileSystem.dll', "/out:`"$stagedExe`"")
     foreach ($resource in $resources.GetEnumerator()) {
         $options += "/resource:`"$($resource.Value)`",$($resource.Key),private"
     }

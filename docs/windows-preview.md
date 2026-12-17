@@ -6,6 +6,18 @@ Windows `v0.1.0-preview.8` ships as a single portable `TocaRecomp.exe`. It suppo
 
 The earlier `0.1.0-preview.1` archive requires its `support` directory next to `TocaRecomp.exe`. [Previous Windows release](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v0.1.0-preview.1)
 
+## Starting the Windows download
+
+For v1.0.8 open PowerShell in the folder containing the downloaded EXE and run this command with your disc path.
+
+```powershell
+.\TocaRecomp-Windows-x64.exe --disc "D:\Games\TOCA Race Driver 3.iso"
+```
+
+Use the same command to play again. RecompLauncher supplies the path automatically.
+
+The development build also accepts a double-click. Pick an ISO or CHD once. A successful standalone run remembers the image in `disc-path.txt` beside the EXE by default. To switch discs, pass `--disc` with the new path or rename `disc-path.txt` to bring back the picker. Cancelling leaves the memory card untouched.
+
 ## Build the package
 
 From the project directory, run this in PowerShell on Windows.
