@@ -11,6 +11,7 @@ data=
 setup=
 disc=
 display=
+low_profile=
 prepare=0
 direct=0
 inspect=0
@@ -64,10 +65,12 @@ while (($#)); do
             esac
             shift ;;
         --render-scale)
+            low_profile=
             case ${2:-} in
+                low-spec|low-spec-single) low_profile=$2 ;;
                 auto) export PS2_AUTO_SCALE=1 ;;
                 [1-4]) export PS2_AUTO_SCALE=0 PS2_SCALE=$2 ;;
-                *) die 2 '--render-scale requires auto, 1, 2, 3, or 4.' ;;
+                *) die 2 '--render-scale requires auto, low-spec, low-spec-single, 1, 2, 3, or 4.' ;;
             esac
             shift ;;
         --fullscreen|--windowed)
@@ -78,7 +81,7 @@ while (($#)); do
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
                 '              [--frame-limit COUNT] [--inspect-disc]' \
-                '              [--widescreen] [--wide-camera] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
+                '              [--widescreen] [--wide-camera] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto|low-spec|low-spec-single] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
                 '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;
@@ -104,6 +107,7 @@ mkdir -p -- "$TMPDIR" "$data/logs"
 exec 7>"$setup/setup.lock"
 flock -n 7 || die 3 'Another instance is preparing the local build.'
 export CXX=${CXX:-$(command -v clang++-18 || command -v clang++ || true)}
+if [[ -n $low_profile ]]; then export PS2_JOBS=2; fi
 export PS2_PORT_DIRECT_ISO=1 PS2_JOBS=${PS2_JOBS:-6}
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
@@ -201,6 +205,12 @@ if [[ $video == PAL ]]; then extra+=(--pal); fi
 if ((save)); then extra+=(--memcard "$data/toca-$serial.ps2"); fi
 export PS2_VU_CXX=${PS2_VU_CXX:-$CXX}
 runtime_cache="$data/cache/runtime/${backend##*/}/$game"
+if [[ -n $low_profile ]]; then
+    export PS2_SCALE=1 PS2_AUTO_SCALE=0 PS2_HW_CHECK_THREADS=0 PS2_NO_VU_THREAD=1
+    export PS2_EE_LIVE_JOBS=1 PS2_VU_LIVE_JOBS=1
+    if [[ $low_profile == low-spec-single ]]; then export PS2_ONE_THREAD=1; fi
+    if [[ $display != --fullscreen && -z ${PS2_WINDOW_SIZE:-} ]]; then export PS2_WINDOW_SIZE=640x480; fi
+fi
 unset PS2_AUTO_SCALE_MARKER
 if [[ ${PS2_AUTO_SCALE:-0} == 1 ]]; then export PS2_SCALE=2; fi
 export PS2_EE_LIVE=${PS2_EE_LIVE:-"$runtime_cache/ee"}

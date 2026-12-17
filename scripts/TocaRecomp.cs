@@ -40,7 +40,7 @@ internal static class TocaRecomp
         "--window-size WxH    Set the output window independently of render scale.\n" +
         "--presentation MODE Use standard or sdl for the final window copy.\n" +
         "--graphics-api API  Select auto, dx12 or vulkan for rendering.\n" +
-        "--render-scale N    Use 1x to 4x or auto (adjust during play).\n" +
+        "--render-scale N    Use 1 to 4, auto, low-spec or low-spec-single.\n" +
         "--controller-layout L  Use classic, racing-triggers or wheel.\n" +
         "--direct            Launch an existing build without running setup.\n" +
         "--prepare           Build the local runner and exit (--setup-only also works).\n" +
@@ -173,8 +173,9 @@ internal static class TocaRecomp
                     break;
                 case "--render-scale":
                     if (++index == args.Length || (args[index] != "auto" &&
+                        args[index] != "low-spec" && args[index] != "low-spec-single" &&
                         (args[index].Length != 1 || args[index][0] < '1' || args[index][0] > '4')))
-                        throw new ArgumentException("--render-scale requires auto, 1, 2, 3, or 4.");
+                        throw new ArgumentException("--render-scale requires auto, low-spec, low-spec-single, 1, 2, 3, or 4.");
                     renderScale = args[index];
                     break;
                 case "--prepare":
@@ -264,6 +265,18 @@ internal static class TocaRecomp
             startInfo.EnvironmentVariables["PS2_TOCA_SDL_PRESENT"] = presentation == "sdl" ? "1" : "0";
         if (graphicsApi == "auto") startInfo.EnvironmentVariables.Remove("PS2_GPU_BACKEND");
         else if (graphicsApi != null) startInfo.EnvironmentVariables["PS2_GPU_BACKEND"] = graphicsApi;
+        if (renderScale == "low-spec" || renderScale == "low-spec-single")
+        {
+            var env = startInfo.EnvironmentVariables;
+            env["PS2_LOW_SPEC_PROFILE"] = renderScale;
+            env["PS2_HW_CHECK_THREADS"] = "0";
+            env["PS2_NO_VU_THREAD"] = "1";
+            env["PS2_EE_LIVE_JOBS"] = "1";
+            env["PS2_VU_LIVE_JOBS"] = "1";
+            if (renderScale == "low-spec-single") env["PS2_ONE_THREAD"] = "1";
+            if (windowSize == null && !command.Contains("-Fullscreen")) env["PS2_WINDOW_SIZE"] = "640x480";
+            renderScale = "1";
+        }
         if (renderScale != null)
         {
             startInfo.EnvironmentVariables["PS2_AUTO_SCALE"] = renderScale == "auto" ? "1" : "0";

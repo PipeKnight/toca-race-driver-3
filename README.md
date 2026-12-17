@@ -96,3 +96,7 @@ The window dimensions, the picture aspect ratio and the internal render scale ar
 ## Auto Scale
 
 Select **Auto (2x to 1x)** under Internal resolution or pass `--render-scale auto`. The renderer prepares 1x shaders at startup and can switch to 1x after sustained slow frames. Manual scales from 1x to 4x remain available. Your output size, aspect ratio and memory cards are independent of this setting. Older cache markers are ignored.
+
+## Low Spec in development builds
+
+See [Low Spec and single-core settings](docs/low-spec.md) for the two optional CPU profiles and a comparison procedure.

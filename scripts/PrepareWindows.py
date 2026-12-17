@@ -148,7 +148,7 @@ def build(setup, backend, disc, game, config, reader_only=False):
     env.update(PATH=os.pathsep.join([*(str(tools / part) for part in path), str(Path(os.environ["SystemRoot"]) / "System32")]),
                TEMP=str(temp), TMP=str(temp), MSYSTEM="MINGW64",
                CC=(tools / "llvm-mingw/bin/clang.exe").as_posix(), CXX=(tools / "llvm-mingw/bin/clang++.exe").as_posix(),
-               PS2_JOBS=str(min(8, os.cpu_count() or 1)), PS2_PORT_DIRECT_ISO="1",
+               PS2_JOBS=str(min(2 if os.getenv("PS2_LOW_SPEC_PROFILE") else 8, os.cpu_count() or 1)), PS2_PORT_DIRECT_ISO="1",
                PS2_LIBCHDR_DIR=(backend / config["chd_source"]["Directory"]).as_posix(),
                PS2_PORT_DVD_READER_ONLY="1" if reader_only else "0")
     command = [tools / "mingit/usr/bin/bash.exe", "scripts/port.sh", game, disc.as_posix(), "--native-only", "--no-explore"]

@@ -93,7 +93,7 @@ def report_video(log_path, requested):
     """Emit only known fields to launchers that collect console output."""
     # Do not forward arbitrary log lines, arguments, file paths or environment values.
     fields = {}
-    if requested in ("1", "2", "3", "4", "auto"):
+    if requested in ("1", "2", "3", "4", "auto", "low-spec", "low-spec-single"):
         fields["requested-scale"] = requested
     patterns = (
         ("window", rb"\[video\] requested [0-9]+x[0-9]+, SDL ([0-9]{1,5}x[0-9]{1,5}), .*"),
@@ -164,7 +164,7 @@ def report_new_session(data, before, env):
         return
     created = after - before
     if len(created) == 1:
-        requested = "auto" if env.get("PS2_AUTO_SCALE") == "1" else env.get("PS2_SCALE")
+        requested = env.get("PS2_LOW_SPEC_PROFILE") or ("auto" if env.get("PS2_AUTO_SCALE") == "1" else env.get("PS2_SCALE"))
         report_video(created.pop(), requested)
 
 
