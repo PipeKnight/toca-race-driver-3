@@ -44,7 +44,7 @@ def fixture(path):
 def check(support):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        with zipfile.ZipFile(support / "backend.zip") as archive:
+        with zipfile.ZipFile(support / "sources" / "backend.zip") as archive:
             header, = [name for name in archive.namelist() if name.endswith("/runtime/include/ps2/system.hpp")]
             prefix = header.split("runtime/include/")[0]
             for name in archive.namelist():
