@@ -105,6 +105,12 @@ The current test target is the North American PS2 release, `SLUS-21182` v1.02. T
 
 This repository contains project documentation, build tooling, and patches. Supply your own disc data when building and running the game. The [upstream license notice](patches/LICENSE) applies to upstream code in the patches.
 
+## License and attribution
+
+The original launcher code, build scripts, tests, patch contributions and documentation by PipeKnight are available under the [MIT License](LICENSE). I use AI coding tools to help implement and test the project.
+
+Upstream code retains its [original notice](patches/LICENSE). Third-party libraries, tools and embedded notices retain their respective licenses. The project license grants no rights to the original game, its data, trademarks, artwork or code generated from a player's copy. Supply your own compatible disc image.
+
 ## Steering wheel and pedals
 
 Choose **Wheel and pedals** under Controller layout or launch with

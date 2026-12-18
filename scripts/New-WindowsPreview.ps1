@@ -43,6 +43,7 @@ foreach ($source in $sources.Backend, $sources.Chd, $tools.python) {
 foreach ($name in 'Inspect-GameDisc.py', 'Run-PreparedWindows.py', 'PrepareWindows.py', 'WindowsTools.json') {
     $resources["support/$name"] = Join-Path $PSScriptRoot $name
 }
+$resources['support/LICENSE'] = Join-Path $root 'LICENSE'
 $resources['support/recomplauncher.json'] = Join-Path $root 'recomplauncher.json'
 foreach ($name in ($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches + 'LICENSE')) {
     $resources["support/patches/$name"] = Join-Path $root "patches\$name"

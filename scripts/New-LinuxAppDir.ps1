@@ -27,6 +27,7 @@ foreach ($patch in ($profile.Patches + $profile.ReferencePatches + $profile.Setu
     $contents = [IO.File]::ReadAllText((Join-Path $root "patches/$patch")).Replace("`r`n", "`n")
     [IO.File]::WriteAllText((Join-Path $patchDir $patch), $contents)
 }
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $support
 Copy-Item -LiteralPath (Join-Path $root 'patches/LICENSE') -Destination $patchDir
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Inspect-GameDisc.py') -Destination $support
 foreach ($file in 'LinuxPortableTools.sh', 'LinuxCompiler.sh', 'linux-sdk.explicit') {
