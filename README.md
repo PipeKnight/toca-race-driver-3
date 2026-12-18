@@ -1,5 +1,13 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.15
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.15)
+
+Press **F10** in the game window to sign in to RetroAchievements in Casual mode. **Shift+F10** signs out. Use an in-game memory card to continue. Loading a save state disables achievements until restart. The client is optional and requires a recognized disc and an active set. [Setup and limitations](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.15/docs/retroachievements.md). No active achievement set was confirmed for this game.
+
+Low Spec and state restores now finish mipmap shader compilation before the first frame to avoid an in-race stall. Startup can take longer.
+
 ## Changes in v1.0.14
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.14)
@@ -129,4 +137,4 @@ The right face button or Esc cancels an unfinished swap. **Restore gamepad butto
 
 The four face buttons, both shoulders and both stick clicks share one layout across both ports. The game stores the layout as `pad_buttons` in `keys.ini`. Keyboard bindings, wheel calibration, analog triggers, Start, Select, D-pad and stick axes stay independent. The classic and racing trigger presets still work. With racing triggers, pressing the newly assigned Cross or Square overrides the corresponding partial trigger until you release the digital button.
 
-[RetroAchievements sign-in and race startup in source builds](docs/retroachievements.md)
+[RetroAchievements sign-in and race startup](docs/retroachievements.md)
