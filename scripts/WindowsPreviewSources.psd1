@@ -91,6 +91,7 @@
         'ps2-native-recomp-z-zz-fifo-overlap.patch'
         'ps2-native-recomp-z-zzz-vector-and-fields.patch'
         'ps2-native-recomp-z-zzzz-gamepad-buttons.patch'
+        'ps2-native-recomp-z-zzzzz-live-camera-header.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'
