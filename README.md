@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.16
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.16)
+
+Windows setup now restores a missing or empty libwinpthread-1.dll next to the game runner from the bundled LLVM-MinGW toolchain, including when reusing an existing build. On all platforms the VU1 reflection timing check now runs on regional discs as well. It only changes timing when the lighting instructions match.
+
 ## Changes in v1.0.15
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.15)
