@@ -179,9 +179,10 @@ read -r serial elf layout video < <(python3 -c \
 if [[ $serial == "$reference_serial" && $elf == "$reference_elf" && $layout == "$reference_layout" ]]; then
     if ((${#reference_patches[@]})); then
         install_backend reference
-        export PS2_TOCA_EFU_TIMING=${PS2_TOCA_EFU_TIMING:-1}
     fi
 fi
+# The VU1 program check applies to all supported regions.
+export PS2_TOCA_EFU_TIMING=${PS2_TOCA_EFU_TIMING:-1}
 serial=${serial,,}
 game="$game_prefix-$serial-$elf"
 runner="$backend/build/native-$game/ps2run"

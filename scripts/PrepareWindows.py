@@ -38,17 +38,23 @@ def verified_tool_archive(setup, stage, spec):
     return target
 
 
+def tool_complete(directory, name, spec):
+    required = [directory / spec["Probe"]]
+    if name == "llvm-mingw":
+        required.append(directory / "bin/libwinpthread-1.dll")
+    return all(p.is_file() and p.stat().st_size for p in required)
+
+
 def install_tools(setup):
     tools = json.loads((SUPPORT / "WindowsTools.json").read_text(encoding="utf-8"))
     tools.pop("python")  # The entry point extracts the bundled Python before invoking this script.
     root = setup / "tools"
     for name, spec in tools.items():
         target = root / name
-        probe = target / spec["Probe"]
         marker = target / ".installed"
         applets = spec.get("Applets", [])
         stamp = spec["SHA256"] + (" " + ",".join(applets) if applets else "")
-        if marker.is_file() and probe.is_file() and marker.read_text(encoding="ascii").strip() == stamp:
+        if marker.is_file() and tool_complete(target, name, spec) and marker.read_text(encoding="ascii").strip() == stamp:
             continue
         print(f"Preparing {name}", flush=True)
         with tempfile.TemporaryDirectory(prefix=".tool-", dir=root) as temporary:
@@ -66,8 +72,8 @@ def install_tools(setup):
                     unpacked /= spec["Top"]
                 if name == "mingit":
                     shutil.copyfile(unpacked / "usr/bin/sh.exe", unpacked / spec["Probe"])
-            if not (unpacked / spec["Probe"]).is_file():
-                raise OSError(f"{spec['File']} is missing {spec['Probe']}.")
+            if not tool_complete(unpacked, name, spec):
+                raise OSError(f"{spec['File']} is missing a required tool or runtime.")
             (unpacked / marker.name).write_text(stamp, encoding="ascii")
             backup = stage / "previous"
             if target.exists():

@@ -147,7 +147,7 @@ try {
     }
     $env:TEMP = $tempDir
     $env:TMP = $tempDir
-    if (!$previousEfuTiming -and $ReferenceLayout) {
+    if (!$previousEfuTiming) {
         $env:PS2_TOCA_EFU_TIMING = '1'
     }
     $startInfo = [Diagnostics.ProcessStartInfo]::new($runner, ($runnerArgs -join ' '))

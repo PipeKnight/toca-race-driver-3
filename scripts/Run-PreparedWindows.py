@@ -7,6 +7,7 @@ import os
 import re
 import statistics
 import runpy
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -18,6 +19,22 @@ from pathlib import Path
 
 SUPPORT = Path(__file__).resolve().parent
 PREPARE_FIRST = 'Run --prepare with this disc before using --direct.'
+
+
+def ensure_pthread_runtime(compiler, runner):
+    """Repair a cached MinGW runner using its own pinned toolchain."""
+    source = compiler.with_name('libwinpthread-1.dll')
+    target = runner.with_name(source.name)
+    if target.is_file() and target.stat().st_size:
+        return
+    if not source.is_file() or not source.stat().st_size:
+        raise OSError('Missing libwinpthread-1.dll in the LLVM-MinGW toolchain. '
+                      'Restore the setup tools and run --prepare again.')
+    # Keep partially written DLLs out of the loader search path.
+    with tempfile.TemporaryDirectory(dir=runner.parent) as tmp:
+        staged = Path(tmp) / source.name
+        shutil.copyfile(source, staged)
+        staged.replace(target)
 
 
 def read_identity(disc, backend, config):
@@ -203,7 +220,9 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
         name = f'PS2_{engine}_LIVE'
         if not env.get(name):
             env[name] = str(cache / engine.lower())
-    if reference and not env.get('PS2_TOCA_EFU_TIMING'):
+    # The VU1 backend checks the reflection program instructions itself.
+    # A regional disc can use that program without matching the US layout.
+    if not env.get('PS2_TOCA_EFU_TIMING'):
         env['PS2_TOCA_EFU_TIMING'] = '1'
     if env.get('RECOMPLAUNCHER') == '1' and not env.get('PS2_RECORD'):
         env['PS2_RECORD'] = '0'
@@ -288,6 +307,12 @@ def main():
                     raise OSError(f'The recompilation build exited with code {status}.')
                 if not runner.is_file() or not sdl.is_file():
                     raise OSError('The build did not produce the Windows runner and its SDL dependency.')
+
+            runtime = compiler.with_name('libwinpthread-1.dll')
+            if not args.Direct and not needs_build and not (runtime.is_file() and runtime.stat().st_size):
+                prepare['install_tools'](setup)
+            ensure_pthread_runtime(compiler, runner)
+            if needs_build:
                 marker.write_text(game, encoding='ascii')
 
             cache = args.DataDirectory / 'cache' / 'runtime' / key / game

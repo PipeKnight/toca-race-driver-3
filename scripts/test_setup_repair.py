@@ -1,21 +1,87 @@
 """Exercise the failure path with a private test directory and no disc."""
 
+import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+import zipfile
 from unittest.mock import patch
 
 
 @unittest.skipUnless(os.name == "nt", "Windows setup")
 class CacheTest(unittest.TestCase):
-    def test_interrupted_repair(self):
+    def setUp(self):
         source = Path(__file__).with_name("Run-PreparedWindows.py")
         spec = importlib.util.spec_from_file_location("prepare", source)
-        stage = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(stage)
+        self.stage = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.stage)
+
+    def test_cached_runner_can_repair_missing_or_empty_pthread_without_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compiler = root / 'bin/clang++.exe'
+            compiler.parent.mkdir()
+            source = compiler.with_name('libwinpthread-1.dll')
+            source.write_bytes(b'pinned')
+            runner = root / 'SLES [EU]/ps2run.exe'
+            runner.parent.mkdir()
+            target = runner.with_name(source.name)
+            with patch.dict(os.environ, PATH=''):
+                for empty in (False, True):
+                    if empty:
+                        target.write_bytes(b'')
+                    self.stage.ensure_pthread_runtime(compiler, runner)
+                    self.assertEqual(target.read_bytes(), source.read_bytes())
+                source.unlink()
+                self.stage.ensure_pthread_runtime(compiler, runner)
+                target.unlink()
+                with self.assertRaisesRegex(OSError, 'libwinpthread'):
+                    self.stage.ensure_pthread_runtime(compiler, runner)
+
+    def test_regional_reflection_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = SimpleNamespace(DataDirectory=root, NoSave=True, FrameLimit=0,
+                                   Fullscreen=False, Widescreen=False,
+                                   RoadAmericaDirectory=None, DtmModDirectory=None)
+            for serial, pal, setting in [('SLES-53087', True, ''), ('SLUS-21182', False, ''),
+                                         ('SLES-53087', True, '0')]:
+                with patch.dict(os.environ, PS2_TOCA_EFU_TIMING=setting), \
+                        patch.object(self.stage.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as run:
+                    self.stage.start_runner(args, root / 'test.iso', root / 'clang++.exe',
+                                            root / 'ps2run.exe', root, serial, pal, not pal)
+                self.assertEqual('--pal' in run.call_args.args[0], pal)
+                self.assertEqual(run.call_args.kwargs['env']['PS2_TOCA_EFU_TIMING'], setting or '1')
+
+    def test_pinned_archive_can_restore_incomplete_toolchain_offline(self):
+        source = Path(__file__).with_name("PrepareWindows.py")
+        spec = importlib.util.spec_from_file_location("tools", source)
+        tools = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tools)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tools.SUPPORT = Path(tmp)
+            archive = root / 'downloads/llvm.zip'
+            archive.parent.mkdir()
+            with zipfile.ZipFile(archive, 'w') as package:
+                package.writestr('bin/clang++.exe', b'compiler')
+                package.writestr('bin/libwinpthread-1.dll', b'pinned')
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            tool = dict(File=archive.name, SHA256=digest, Probe='bin/clang++.exe')
+            (root / 'WindowsTools.json').write_text(json.dumps({'python': {}, 'llvm-mingw': tool}))
+            target = root / 'tools/llvm-mingw'
+            (target / 'bin').mkdir(parents=True)
+            (target / tool['Probe']).write_bytes(b'compiler')
+            (target / '.installed').write_text(digest)
+            with patch.object(tools.subprocess, 'run', side_effect=AssertionError('unexpected download')):
+                tools.install_tools(root)
+            self.assertEqual((target / 'bin/libwinpthread-1.dll').read_bytes(), b'pinned')
+
+    def test_interrupted_repair(self):
+        stage = self.stage
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             vu = root / "vu"
