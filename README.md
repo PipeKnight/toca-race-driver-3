@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.17
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.17)
+
+The Windows startup repair for libwinpthread-1.dll now retries brief file locks. Diagnostic logs capture graphics stalls and audio interruptions. Keep your existing data folder and saves when updating.
+
 ## Changes in v1.0.16
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.16)
