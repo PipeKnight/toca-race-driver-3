@@ -20,6 +20,33 @@ class CacheTest(unittest.TestCase):
         self.stage = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.stage)
 
+    def test_optional_shader_compiler_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = Path(tmp)
+            runner = backend / 'build/native-[EU]/ps2run.exe'
+            runner.parent.mkdir(parents=True)
+            source = backend / 'third_party/dxc'
+            source.mkdir(parents=True)
+            repair = self.stage.repair_shader_compiler
+            (source / 'dxcompiler.dll').write_bytes(b'compiler')
+            self.assertFalse(repair(backend, runner))
+            self.assertFalse(runner.with_name('dxcompiler.dll').exists())
+            (source / 'dxil.dll').write_bytes(b'validator')
+            runner.with_name('dxil.dll').write_bytes(b'')
+            with patch.dict(os.environ, PATH=''):
+                self.assertTrue(repair(backend, runner))
+            self.assertEqual(runner.with_name('dxil.dll').read_bytes(), b'validator')
+            self.assertEqual(runner.with_name('dxcompiler.dll').read_bytes(), b'compiler')
+            runner.with_name('dxcompiler.dll').unlink()
+            runner.with_name('dxil.dll').write_bytes(b'different')
+            self.assertFalse(repair(backend, runner))
+            self.assertFalse(runner.with_name('dxcompiler.dll').exists())
+            self.assertEqual(runner.with_name('dxil.dll').read_bytes(), b'different')
+            runner.with_name('dxil.dll').write_bytes(b'validator')
+            with patch.object(self.stage.shutil, 'copyfile', side_effect=PermissionError()):
+                self.assertFalse(repair(backend, runner))
+            self.assertTrue(repair(backend, runner))
+
     def test_cached_runner_can_repair_missing_or_empty_pthread_without_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

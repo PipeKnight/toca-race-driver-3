@@ -50,6 +50,32 @@ def stage_pthread_runtime(compiler, runner):
         staged.replace(target)
 
 
+def repair_shader_compiler(backend, runner):
+    """Recreate the optional CMake post-build copies on cached Windows installs."""
+    names = ('dxil.dll', 'dxcompiler.dll')
+    source = backend / 'third_party' / 'dxc'
+    try:
+        missing = [n for n in names if not (runner.parent / n).is_file()
+                   or not (runner.parent / n).stat().st_size]
+        if not missing:
+            return True
+        if not all((source / n).is_file() and (source / n).stat().st_size for n in names):
+            return False  # FXC is still supported when setup could not get DXC.
+        # Never combine local overrides with a different compiler distribution.
+        import filecmp
+        if any(not filecmp.cmp(source / n, runner.parent / n, shallow=False)
+               for n in names if n not in missing):
+            return False
+        with tempfile.TemporaryDirectory(dir=runner.parent) as tmp:
+            for name in missing:
+                shutil.copyfile(source / name, Path(tmp) / name)
+            for name in missing:
+                (Path(tmp) / name).replace(runner.parent / name)
+        return True
+    except OSError:
+        return False
+
+
 def read_identity(disc, backend, config):
     sys.path.insert(0, str(backend / 'scripts'))
     from disc import Image
@@ -379,6 +405,8 @@ def main():
             if not args.Direct and not needs_build and not (runtime.is_file() and runtime.stat().st_size):
                 prepare['install_tools'](setup)
             ensure_pthread_runtime(compiler, runner)
+            if not repair_shader_compiler(backend, runner) and os.environ.get('PS2_GPU_BACKEND') != 'vulkan':
+                print('DXC unavailable. Direct3D 12 shader compilation may take longer.', file=sys.stderr)
             if needs_build:
                 marker.write_text(game, encoding='ascii')
 
