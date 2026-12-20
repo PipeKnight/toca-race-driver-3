@@ -1,20 +1,22 @@
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -4909,6 +4909,88 @@
+@@ -4909,6 +4909,105 @@
  };
  static NativePrograms native_programs;
  
-+static bool scope_ok() {
++static bool scope_ok(bool *rejected = nullptr) {
 +    std::atomic<int> result{0};
 +    WGPUPopErrorScopeCallbackInfo cb = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
 +    cb.mode = WGPUCallbackMode_AllowProcessEvents;
 +    cb.userdata1 = &result;
 +    cb.callback = [](WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView, void *data, void *) {
 +        static_cast<std::atomic<int> *>(data)->store(
-+            status == WGPUPopErrorScopeStatus_Success && type == WGPUErrorType_NoError ? 1 : -1);
++            status != WGPUPopErrorScopeStatus_Success ? -1 :
++            type == WGPUErrorType_NoError ? 1 : type == WGPUErrorType_Validation ? -2 : -1);
 +    };
 +    wgpuDevicePopErrorScope(g_device, cb);
 +    while (!result.load()) wgpuDevicePoll(g_device, true, nullptr);
++    if (rejected) *rejected = result.load() == -2;
 +    return result.load() > 0;
 +}
 +
@@ -61,21 +63,36 @@
 +    return static_cast<unsigned>(requested);
 +}
 +
++// A validation failure for the embedded shader is repeatable on this device.
++// Never remember OOM, scope failures or the result of a user-supplied shader.
++static bool invalid_ultra[2]{};
++static bool unavailable_program(unsigned scale) {
++    return (scale == 6 || scale == 8) && invalid_ultra[scale == 8] && os::env("PS2_GS_SHADER").empty();
++}
++
 +static bool checked_programs(std::uint32_t scale) {
 +    // Error objects can be non-null. Always pop both scopes before deciding.
 +    wgpuDevicePushErrorScope(g_device, WGPUErrorFilter_OutOfMemory);
 +    wgpuDevicePushErrorScope(g_device, WGPUErrorFilter_Validation);
 +    const bool built = compile_pipelines(scale);
-+    const bool valid = scope_ok();
++    bool rejected = false;
++    const bool valid = scope_ok(&rejected);
 +    const bool allocated = scope_ok();
-+    return built && valid && allocated && os::env("PS2_TEST_REJECT_PIPELINE") != "1";
++    const bool inject = scale >= 6 && os::env("PS2_TEST_REJECT_PIPELINE") == "1";
++    if (scale >= 6 && allocated && (rejected || inject) && os::env("PS2_GS_SHADER").empty())
++        invalid_ultra[scale == 8] = true;
++    return built && valid && allocated && !inject;
 +}
 +
-+// Two entries per device. Never retain the scale-dependent memory buffers.
-+static NativePrograms ultra_programs[2];
++// Cache the 1x return path independently of Auto's reserved native buffers.
++// Keep pipelines only, and still reserve memory transactionally on every switch.
++static NativePrograms ultra_programs[3];
++static NativePrograms &fixed_programs(unsigned scale) {
++    return ultra_programs[scale == 1 ? 2 : scale == 8 ? 1 : 0];
++}
 +static bool activate_scale(unsigned scale) {
-+    if (scale >= 6) {
-+        auto &slot = ultra_programs[scale == 8];
++    if (scale == 1 || scale >= 6) {
++        auto &slot = fixed_programs(scale);
 +        if (slot.ready) {
 +            slot.exchange();
 +            slot.ready = false;
@@ -89,7 +106,7 @@
  bool init(Mode m) {
      if (m == Mode::off) return false;
      if (const std::string v = os::env("PS2_BATCH_LOG"); !v.empty()) {
-@@ -5000,7 +5082,7 @@
+@@ -5000,7 +5099,7 @@
              g_bench.reps = std::clamp<unsigned long long>(reps, 1, 500);
          }
      }
@@ -98,7 +115,7 @@
      ps2::set_video_scale(g_scale);
      // PS2_SHARP_2D: how upscaled 2D art (text, icons, menus) is filtered, see SHARP in gs.wgsl: 0 plain bilinear, 1 sharp (the
      // default), 2 sharpest
-@@ -5040,7 +5122,7 @@
+@@ -5040,7 +5139,7 @@
      g_split = (strips_env == "2" || split_intel_default) && (g_tile == 4 || g_tile == 8) && !hw::enabled();
      g_split_why = split_intel_default ? "Intel default; PS2_GPU_STRIPS=0 turns it off" : "PS2_GPU_STRIPS=2";
      g_field_words = (1u << 19) * g_scale * g_scale;
@@ -107,7 +124,7 @@
      std::vector<std::uint32_t> tables;
      swizzle_tables(tables);
      g_swizzle = tables;
-@@ -5048,7 +5130,7 @@
+@@ -5048,7 +5147,7 @@
      g_tables = make_buffer(tables.size() * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
      wgpuQueueWriteBuffer(g_queue, g_tables, 0, tables.data(), tables.size() * 4);
      g_clut = make_buffer(static_cast<std::uint64_t>(kClutSlots) * kClutEntries * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
@@ -116,7 +133,7 @@
      g_cache = make_buffer(static_cast<std::uint64_t>(kCacheWords) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst);
      init_tex_overrides();
      const std::uint64_t decoded_words = static_cast<std::uint64_t>(kCachedWords) + kDecodedWords + (g_tex_overrides_enabled ? kDecodedOverrideWords : 0);
-@@ -5059,7 +5141,7 @@
+@@ -5059,7 +5158,7 @@
      g_dec_stat = !os::env("PS2_DECODE_CACHE_STAT").empty();
      dec_reset();
      g_cache_copy.assign(kCacheWords, 0);
@@ -125,12 +142,13 @@
      native_buffers.clear();
  #ifdef _WIN32
      if (g_scale == 2 && g_prime_startup_uploads && !hw::enabled() && !hwcache::g_on &&
-@@ -5106,7 +5188,43 @@
+@@ -5106,7 +5205,47 @@
          if (!native_programs.ready) native_programs.clear();
          else std::fprintf(stderr, "[gpu] Auto scale prepared native programs\n");
      }
 -    if (!compile_pipelines(g_scale)) return false;
 +    for (auto &slot : ultra_programs) slot.clear();
++    for (auto &failed : invalid_ultra) failed = false;
 +    if (g_scale >= 6 && !checked_programs(g_scale)) {
 +        NativePrograms failed;
 +        failed.exchange();
@@ -149,16 +167,19 @@
 +        std::fprintf(stderr, "[gpu] startup pipeline rollback to 1x\n");
 +    }
 +    if (g_scale <= 4 && !compile_pipelines(g_scale)) return false;
-+    if (os::env("PS2_PREWARM_ULTRA") == "1" && !hw::enabled() && !g_bench.configured &&
++    const auto warm = os::env("PS2_PREWARM_ULTRA");
++    if ((warm == "1" || (warm.empty() && g_scale >= 6)) && !hw::enabled() && !g_bench.configured &&
 +        os::env("PS2_GS_SHADER").empty() && os::env("PS2_AUTO_SCALE") != "1") {
 +        WGPULimits limits = WGPU_LIMITS_INIT;
 +        if (wgpuDeviceGetLimits(g_device, &limits) == WGPUStatus_Success) {
 +            NativePrograms active;
 +            active.exchange();
-+            for (unsigned scale : {6u, 8u}) {
++            for (unsigned scale : {6u, 8u, 1u}) {
++                if (scale == 1 && g_scale < 6) continue;
 +                const auto bytes = 2ull * kMemorySize * scale * scale;
-+                if (scale == g_scale || bytes > limits.maxStorageBufferBindingSize || bytes > limits.maxBufferSize) continue;
-+                auto &slot = ultra_programs[scale == 8];
++                if (scale == g_scale || unavailable_program(scale) ||
++                    bytes > limits.maxStorageBufferBindingSize || bytes > limits.maxBufferSize) continue;
++                auto &slot = fixed_programs(scale);
 +                slot.ready = checked_programs(scale);
 +                slot.exchange();
 +                if (!slot.ready) slot.clear();
@@ -170,7 +191,7 @@
      ensure_capacity();
      if (hw::enabled() && !g_bench.configured && os::env("PS2_GPU_HW_LIVE") != "0") {  // PS2_GPU_HW=1 without the bench draws the running game's plain shapes on the card
          hw::Context hc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_cache, g_layout, {}, kUpload, kLoadClut, kRaster, kDecode, kSnapshot, g_scale, nullptr, bytes_of_vram(), kGsShader};
-@@ -5189,7 +5307,19 @@
+@@ -5189,7 +5328,19 @@
  #endif
      // a shader loaded with PS2_GS_SHADER may lack the later constants; TILE, EXPLICIT_FMA, SHARP, EDGE_CLAMP and HAS_MIP are listed only when it declares them
      const bool has_tile = shader_text.empty() || shader_text.find("override TILE") != std::string::npos;
@@ -190,7 +211,7 @@
      const bool has_mip = shader_text.empty() || shader_text.find("override HAS_MIP") != std::string::npos;
      const bool has_sharp = shader_text.empty() || shader_text.find("override SHARP") != std::string::npos;
      const bool has_edges = shader_text.empty() || shader_text.find("override EDGE_CLAMP") != std::string::npos;
-@@ -5218,7 +5348,7 @@
+@@ -5218,7 +5369,7 @@
          cd.compute.module = module;
          cd.compute.entryPoint = view(kEntryPoints[entry]);
          // a shader loaded with PS2_GS_SHADER may lack the later constants; each is listed only when the shader declares it
@@ -199,7 +220,7 @@
          std::size_t count = 0;
          const auto set = [&](bool declared, const char *key, double value) {
              if (!declared) return;
-@@ -5228,10 +5358,13 @@
+@@ -5228,10 +5379,13 @@
              ++count;
          };
          set(true, "SCALE", static_cast<double>(scale));
@@ -213,7 +234,7 @@
          set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
          set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
          set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)
-@@ -5279,9 +5412,9 @@
+@@ -5279,9 +5433,9 @@
  #endif
      for (int i = 0; i < kPipelines; ++i) {
          g_pipelines[i] = make_pipeline(i, false);
@@ -226,7 +247,7 @@
      std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
  #ifdef __EMSCRIPTEN__
      if (has_mip) build_mip();  // the browser build has no threads
-@@ -5290,7 +5423,7 @@
+@@ -5290,7 +5444,7 @@
      // of live audio. Ordinary menu boots can overlap compilation with the intro.
      const auto warm_mip = os::env("PS2_GS_WAIT_MIP");
      if (has_mip && warm_mip != "0" &&
@@ -235,16 +256,21 @@
          g_raster_mip_thread && g_raster_mip_thread->joinable()) {
          g_raster_mip_thread->join();
          g_raster_mip_ready.store(true, std::memory_order_release);
-@@ -6329,7 +6462,7 @@
+@@ -6329,7 +6483,12 @@
  std::uint32_t scale() { return g_scale; }
  
  void set_scale(std::uint32_t new_scale) {
 -    new_scale = std::clamp<std::uint32_t>(new_scale, 1u, 4u);
 +    if (new_scale != 6 && new_scale != 8) new_scale = std::clamp<std::uint32_t>(new_scale, 1u, 4u);
++    if (unavailable_program(new_scale)) {
++        std::fprintf(stderr, "[gpu] skipped rejected %ux programs, retaining %ux\n", new_scale, g_scale);
++        ps2::set_video_scale(g_scale);
++        return;
++    }
      if (new_scale == g_scale || g_mode == Mode::off || !g_device) {
          ps2::set_video_scale(g_scale);
          return;
-@@ -6355,9 +6488,27 @@
+@@ -6355,9 +6514,27 @@
          }
      }
  #endif
@@ -273,7 +299,7 @@
          // Resolve exactly as download() would. Retain the old scratch buffer
          // until its contents have been queued for the new native VRAM.
          flush_all();
-@@ -6374,6 +6525,32 @@
+@@ -6374,6 +6551,32 @@
      drop_stream();
      // the depth round trip's copies stay: each knows its scale, so a read still gives the game its bytes and a put-back at the new scale is refused
  
@@ -296,8 +322,8 @@
 +            std::fprintf(stderr, "[gpu] pipeline rollback to %ux\n", g_scale);
 +            return;
 +        }
-+        if (g_scale >= 6 && os::env("PS2_GS_SHADER").empty()) {
-+            auto &slot = ultra_programs[g_scale == 8];
++        if ((g_scale >= 6 || (g_scale == 1 && new_scale >= 6)) && os::env("PS2_GS_SHADER").empty()) {
++            auto &slot = fixed_programs(g_scale);
 +            std::swap(previous, slot);
 +            slot.ready = true;
 +        }
@@ -306,7 +332,7 @@
      g_scale = new_scale;
      ps2::set_video_scale(g_scale);
      g_copy_words = (1u << 20) * g_scale * g_scale;
-@@ -6382,7 +6559,7 @@
+@@ -6382,7 +6585,7 @@
      g_strips = tiles::strips() != 0;
  
      if (g_vram) wgpuBufferRelease(g_vram);
@@ -315,7 +341,7 @@
      // Releasing active 2x programs here can block the first native frame.
      // Park one set after draining submissions. The prepared native set
      // replaces the empty slots below. A later manual change releases it.
-@@ -6393,7 +6570,9 @@
+@@ -6393,7 +6596,9 @@
          std::fprintf(stderr, "[gpu] Auto scale retained previous programs\n");
      }
      if (g_readback) wgpuBufferRelease(g_readback);
@@ -326,7 +352,7 @@
          g_vram = make_buffer(static_cast<std::uint64_t>(kMemorySize) * g_scale * g_scale, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst);
          g_scratch = make_buffer((static_cast<std::uint64_t>(g_copy_words) + 2ull * g_field_words) * 4, WGPUBufferUsage_Storage | WGPUBufferUsage_CopySrc);
          g_readback = make_buffer(static_cast<std::uint64_t>(g_copy_words) * 4, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst);
-@@ -6420,19 +6599,21 @@
+@@ -6420,19 +6625,21 @@
          native_programs.exchange();
          native_programs.clear();
          std::fprintf(stderr, "[gpu] Auto scale reused native programs\n");
@@ -353,7 +379,7 @@
      } else {
          write_state(base_vram, 1, {});
      }
-@@ -6454,7 +6635,7 @@
+@@ -6454,7 +6661,7 @@
  }
  
  void apply_pending_scale() {
