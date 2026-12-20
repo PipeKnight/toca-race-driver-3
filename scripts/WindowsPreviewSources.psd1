@@ -96,6 +96,7 @@
         'ps2-native-recomp-z-zzzzzzz-mipmap-warmup.patch'
         'ps2-native-recomp-z-zzzzzzzzzzz-axis.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzz-scale-cache.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzzzz-voice-trace.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

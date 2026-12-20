@@ -1,0 +1,62 @@
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -729,6 +729,12 @@
+     std::int32_t sum[2][kBatch][2] = {}, wet[2][kBatch][2] = {}, echo[2][kBatch][2] = {};
+     std::int16_t rings[2][8][kBatch] = {};
+     static std::int32_t last_echo[2][2] = {};
++    // Optional 100 ms dry-mix windows. Read the actual contribution after
++    // routing, pitch, ADSR and volume without changing any mixer state.
++    static const bool trace_voices = os::env("PS2_VOICE_TRACE") == "1";
++    static unsigned batches = 0, window = 0;
++    struct VoiceSample { int peak; unsigned active, starts, last_ssa, pitch; };
++    static VoiceSample levels[2][24] = {};
+     static const bool count = std::getenv("PS2_SPU2_COUNT") != nullptr;
+     static std::uint64_t ticks = 0, active = 0, phases[5] = {};
+     for (int c = 0; c < 2; ++c) {
+@@ -745,8 +751,23 @@
+                 ++active;
+                 ++phases[v.phase];
+             }
++            std::int32_t previous[kBatch][2];
++            if (trace_voices && active_voice) {
++                std::memcpy(previous, sum[c], sizeof previous);
++                auto &level = levels[c][i];
++                ++level.active;
++                level.starts += v.key_on;
++                level.last_ssa = v.ssa;
++                level.pitch = v.pitch;
++            }
+             render_voice(v, static_cast<unsigned>(i), route, sum[c], wet[c], i == 1 ? rings[c][2] : i == 3 ? rings[c][3] : nullptr,
+                          (non >> i) & 1u ? noise : nullptr);
++            if (trace_voices && active_voice) {
++                auto &peak = levels[c][i].peak;
++                for (unsigned n = 0; n < kBatch; ++n)
++                    for (int ch = 0; ch < 2; ++ch)
++                        peak = std::max(peak, std::abs(sum[c][n][ch] - previous[n][ch]));
++            }
+         }
+         for (unsigned n = 0; n < kBatch; ++n) {
+             rings[c][4][n] = clamp16(sum[c][n][0]);
+@@ -785,6 +806,22 @@
+         out[n * 2] = clamp16(ps2::mix::attenuate(mix[0], gain));
+         out[n * 2 + 1] = clamp16(ps2::mix::attenuate(mix[1], gain));
+         peak_out = std::max({peak_out, std::abs(static_cast<std::int32_t>(out[n * 2])), std::abs(static_cast<std::int32_t>(out[n * 2 + 1]))});
++    }
++    if (trace_voices && ++batches == 4800 / kBatch) {
++        ++window;
++        char line[3072];
++        int used = std::snprintf(line, sizeof line, "[voice] %u", window);
++        for (int c = 0; c < 2; ++c) {
++            for (int i = 0; i < 24; ++i) {
++                auto &x = levels[c][i];
++                if (x.active && used > 0 && static_cast<unsigned>(used) + 60 < sizeof line)
++                    used += std::snprintf(line + used, sizeof line - used, " %d.%d:%05X,%u,%u,%u,%d", c, i, x.last_ssa, x.pitch, x.active, x.starts, x.peak);
++                x = {};
++            }
++        }
++        // One write keeps messages from other threads out of a window.
++        std::fprintf(stderr, "%s\n", line);
++        batches = 0;
+     }
+     note_batch(peak_pre, peak_out);
+     write_rings(0, rings[0]);
