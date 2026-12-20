@@ -64,6 +64,18 @@ class CameraLauncherTests(unittest.TestCase):
                     self.assertEqual(env["PS2_SCALE"], "2" if option == "auto" else option)
                     self.assertEqual(env["PS2_AUTO_SCALE"], "1" if option == "auto" else "0")
 
+    def test_measure_separate_presentation_peaks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "video.log"
+            log.write_bytes(b"[present] submitting and presenting a picture took 951 ms (slow 2)\n"
+                            b"[present] submit 750.2 ms, present 0.1 ms\n"
+                            b"[present] submit 1.0 ms, present 950.0 ms\r\n"
+                            b"[present] submit 850.0 ms, present 1400.0 ms private\n")
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                runner["report_video"](log, None)
+            self.assertEqual(output.getvalue(), "[report] sampled-submit-present-ms=951 "
+                             "sampled-submit-ms=750.2 sampled-present-ms=950.0\n")
+
     def test_optional_poll_and_tempo_diagnostics(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "video.log"

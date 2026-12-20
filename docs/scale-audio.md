@@ -25,3 +25,40 @@ python scripts/Check-VoiceTrace.py runner.log --core 0 --first 0 --last 11
 Those twelve voices vary with the throttle and crossfade. Use them as a candidate group for this fixture only. Identify the group again for other cars and builds. The tool lists intervals below the threshold when a separate voice remains active. A silent individual voice is common during a crossfade.
 
 At 1× and 4× the lowest group peak over 300 windows was 3764. Neither run emptied the device queue. Both chip recordings matched the uninstrumented 1× run byte for byte. The 4× run reached 59.46 Hz on average but one frame took 190.57 ms. The 1× run reached 60.03 Hz with a peak of 18.29 ms. None of this excludes intermittent loss in longer races or another vehicle's mix.
+
+## Intermittent presentation stalls
+
+In a 750-field repeat at fixed 4× the interval at field 7329 reached
+4588.07 ms. The emulation thread waited 4579.08 ms for the window thread.
+The graphics log recorded a combined submit and present time of 4603 ms,
+and the device queue ran dry once with 4.35 seconds of silence. This
+interrupts the entire mix. It does not explain an engine disappearing
+while other sound continues. The next repeat peaked at 16.85 ms.
+
+Three repeats with software SDL presentation averaged 43.70, 44.43 and
+43.51 Hz. Accelerated SDL reached 44.50, 44.36 and 43.28 Hz. Neither
+justifies switching all users away from WebGPU. Two 1550-field runs each
+with Immediate (58.67 and 58.11 Hz) and Mailbox (58.38 and 57.71 Hz)
+did not reproduce the long stall. Both modes can perform similarly.
+
+To test a submission worker, unset PS2_HITCH_LOG and PS2_PRESENT_LOG.
+Full hitch timing serializes submission even when the thread is requested.
+Use PS2_GPU_WGPU_TIME=60 and check the reported job counts. For a stall
+breakdown use a separate serial run with PS2_HITCH_LOG=100 and compare
+the submit, present, acquire and window wait times. Do not add these
+overlapping measurements.
+
+In the serial path the runner now also reports separate wall times for
+submit and present whenever the combined event is logged. The launcher
+exports only the largest numeric values for each phase. They can come from
+different frames. In a disposable build, delays of 750 ms before submit and
+950 ms before presenting on different frames produced peaks of 755.8 and
+951.0 ms. Two queue drains totalled 1.19 seconds. The same 370-field
+control without delays had identical guest PCM, zero drains and a 55.15 ms
+peak. There is no delay injection in the distributed patch.
+
+A separate 4× comparison without hitch tracing confirmed approximately
+two worker jobs per field when enabled. The 900-field worker runs averaged
+51.55 and 58.68 Hz versus 57.12 and 58.51 Hz without it. Guest PCM matched
+and none ran dry. Leave the default alone until the slowdowns can be
+isolated from scheduling and the additional threads show a benefit.

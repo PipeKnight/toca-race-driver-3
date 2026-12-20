@@ -184,10 +184,11 @@ def report_video(log_path, requested):
             continue
         # Report sampled stalls separately from cadence. A single multi-second
         # wait can disappear in a median. Never forward arbitrary status text.
-        if line.startswith(b"[hitch]"):
+        if line.startswith((b"[hitch]", b"[present] submit ")):
             # Optional PS2_HITCH_LOG peaks can come from different frames.
             # Do not attribute an entire wait to the GPU or add the peaks.
             for keys, pattern in (
+                (("submit", "present"), rb"\[present\] submit ([0-9]{1,9}\.[0-9]) ms, present ([0-9]{1,9}\.[0-9]) ms"),
                 (("poll",), rb"\[hitch\] SDL_PollEvent took ([0-9]{1,9}\.[0-9]) ms "
                             rb"\(it returned (?:nothing|an event), event type 0x[0-9a-f]{1,8}\)"),
                 (("surface", "submit", "present"),
