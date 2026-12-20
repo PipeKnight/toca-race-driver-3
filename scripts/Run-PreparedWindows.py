@@ -112,7 +112,7 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
             env = {key: value for key, value in os.environ.items()
                    if not key.upper().startswith(('PS2_', 'SDL_')) or key.upper() in ('PS2_DVD_READER', 'PS2_GPU_BACKEND')}
             env.update(PS2_VU_CXX=str(compiler), PS2_VU_LIVE=str(built),
-                       PS2_VU_LIVE_DRAIN='1', PS2_TOCA_EFU_TIMING='1',
+                       PS2_VU_LIVE_DRAIN='1', PS2_TOCA_EFU_TIMING='1', PS2_PREWARM_STANDARD='0',
                        TEMP=str(work), TMP=str(work))
             # The stock NTSC intro starts on the last lap, with the player already on track.
             command = [str(runner), '--disc', str(disc), '--game-dir', stage,
