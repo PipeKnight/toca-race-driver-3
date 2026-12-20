@@ -40,7 +40,9 @@ internal static class TocaRecomp
         "--window-size WxH    Set the output window independently of render scale.\n" +
         "--presentation MODE Use standard or sdl for the final window copy.\n" +
         "--graphics-api API  Select auto, dx12 or vulkan for rendering.\n" +
-        "--render-scale N    Use 1 to 4, auto, low-spec or low-spec-single.\n" +
+        "--road-filter off|2|4    Set the perspective texture sample count.\n" +
+        "--mip-filter guest|base|blend    Select existing mip levels.\n" +
+        "--render-scale N    Use 1 to 4, 6, 8, auto, low-spec or low-spec-single.\n" +
         "--controller-layout L  Use classic, racing-triggers or wheel.\n" +
         "--direct            Launch an existing build without running setup.\n" +
         "--prepare           Build the local runner and exit (--setup-only also works).\n" +
@@ -116,7 +118,7 @@ internal static class TocaRecomp
         string display = null;
         string graphicsApi = null;
         string presentation = null;
-        string renderScale = null;
+        string renderScale = null, roadFilter = null, mipFilter = null;
         string windowSize = null;
         string controllerLayout = null;
         bool widescreen = false, wideCamera = false;
@@ -171,11 +173,21 @@ internal static class TocaRecomp
                         throw new ArgumentException("--graphics-api requires auto, dx12, or vulkan.");
                     graphicsApi = args[index];
                     break;
+                case "--road-filter":
+                    if (++index == args.Length || (args[index] != "off" && args[index] != "2" && args[index] != "4"))
+                        throw new ArgumentException("Choose --road-filter off, 2 or 4.");
+                    roadFilter = args[index] == "off" ? "0" : args[index];
+                    break;
+                case "--mip-filter":
+                    if (++index == args.Length || (args[index] != "guest" && args[index] != "base" && args[index] != "blend"))
+                        throw new ArgumentException("Choose --mip-filter guest, base or blend.");
+                    mipFilter = args[index];
+                    break;
                 case "--render-scale":
                     if (++index == args.Length || (args[index] != "auto" &&
                         args[index] != "low-spec" && args[index] != "low-spec-single" &&
-                        (args[index].Length != 1 || args[index][0] < '1' || args[index][0] > '4')))
-                        throw new ArgumentException("--render-scale requires auto, low-spec, low-spec-single, 1, 2, 3, or 4.");
+                        (args[index].Length != 1 || "123468".IndexOf(args[index][0]) < 0)))
+                        throw new ArgumentException("--render-scale requires auto, low-spec, low-spec-single, 1, 2, 3, 4, 6 or 8.");
                     renderScale = args[index];
                     break;
                 case "--prepare":
@@ -277,6 +289,8 @@ internal static class TocaRecomp
             if (windowSize == null && !command.Contains("-Fullscreen")) env["PS2_WINDOW_SIZE"] = "640x480";
             renderScale = "1";
         }
+        if (roadFilter != null) startInfo.EnvironmentVariables["PS2_ROAD_AF"] = roadFilter;
+        if (mipFilter != null) startInfo.EnvironmentVariables["PS2_MIP_FILTER"] = mipFilter;
         if (renderScale != null)
         {
             startInfo.EnvironmentVariables["PS2_AUTO_SCALE"] = renderScale == "auto" ? "1" : "0";

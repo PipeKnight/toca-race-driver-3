@@ -40,6 +40,16 @@ Open **F1 → Change keys → Gamepad buttons** to swap any two face buttons, sh
 
 Open **F1 → Change keys → Gamepad buttons** to swap any two face buttons, shoulder buttons or stick clicks. The layout is saved across restarts. The quick menu keeps its original controls so you can always undo a swap. Classic and Racing Triggers both support the new layout. Analog pressure now rounds to the nearest byte. Full trigger travel now reaches 255 on the tested SDL controller.
 
+## Perspective texture filtering
+
+Use Auto for dynamic scaling or Low Spec for reduced GPU load. For a fixed scale, choose 1× through 4×, **6× Ultra** (--render-scale 6) or **8× Extreme** (--render-scale 8). The last two are session-only in the F1 menu. They reserve 576 MiB and 1024 MiB respectively for scale-dependent buffers, in addition to normal graphics memory. If the device rejects that reservation, the game starts at 1× or keeps the previous scale during play. A successful allocation does not guarantee full speed. Try 4× if the game clock slows down.
+
+For frequent scale changes, set `PS2_PREWARM_ULTRA=1` before starting at a fixed scale. This prepares both supported high-scale shaders during startup. It increases startup time. A live switch can still pause while graphics memory is copied. The selected high scale warms automatically, even without this option.
+
+In builds made from this checkout, try `--road-filter 2` or `--road-filter 4` to sample distant road textures along their projected major axis. Use `--road-filter off` to restore original sampling. These options work independently of internal resolution. They can affect other perspective textures and increase GPU load. The default is off.
+
+Use `--mip-filter guest` for the game's own mip settings, `base` for level zero or `blend` to interpolate existing levels. The last option has no effect on a surface with only a base texture.
+
 ## Changes in v1.0.12
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.12)

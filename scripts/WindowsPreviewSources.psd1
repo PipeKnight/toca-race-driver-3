@@ -94,6 +94,7 @@
         'ps2-native-recomp-z-zzzzz-live-camera-header.patch'
         'ps2-native-recomp-z-zzzzzz-achievements.patch'
         'ps2-native-recomp-z-zzzzzzz-mipmap-warmup.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzz-axis.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

@@ -64,13 +64,19 @@ while (($#)); do
                 *) die 2 '--graphics-api requires auto or vulkan on Linux.' ;;
             esac
             shift ;;
+        --road-filter)
+            case "${2:-}" in off) export PS2_ROAD_AF=0 ;; 2|4) export PS2_ROAD_AF="$2" ;; *) die 2 'Choose off, 2 or 4.' ;; esac
+            shift ;;
+        --mip-filter)
+            case "${2:-}" in guest|base|blend) export PS2_MIP_FILTER="$2" ;; *) die 2 'Choose guest, base or blend.' ;; esac
+            shift ;;
         --render-scale)
             low_profile=
             case ${2:-} in
                 low-spec|low-spec-single) low_profile=$2 ;;
                 auto) export PS2_AUTO_SCALE=1 ;;
-                [1-4]) export PS2_AUTO_SCALE=0 PS2_SCALE=$2 ;;
-                *) die 2 '--render-scale requires auto, low-spec, low-spec-single, 1, 2, 3, or 4.' ;;
+                [1-468]) export PS2_AUTO_SCALE=0 PS2_SCALE=$2 ;;
+                *) die 2 '--render-scale requires auto, low-spec, low-spec-single, 1, 2, 3, 4, 6 or 8.' ;;
             esac
             shift ;;
         --fullscreen|--windowed)
@@ -81,7 +87,7 @@ while (($#)); do
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
                 '              [--frame-limit COUNT] [--inspect-disc]' \
-                '              [--widescreen] [--wide-camera] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|auto|low-spec|low-spec-single] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
+                '              [--widescreen] [--wide-camera] [--road-filter off|2|4] [--mip-filter guest|base|blend] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|6|8|auto|low-spec|low-spec-single] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
                 '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;
         *) die 2 "Unknown option: $1" ;;
