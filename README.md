@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.19
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.19)
+
+Choose 6× Ultra or 8× Extreme for higher internal resolution. The new road and mip filtering options help tune texture detail at a distance. The renderer checks GPU limits, warms up shaders and can return to 1× if a high scale fails. Windows setup also checks and repairs cached launcher files. Eligible 6× race scenes use a faster triangle renderer on discrete NVIDIA GPUs on Windows. An optional setting softens bright reflections on cars.
+
 ## Changes in v1.0.18
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.18)
