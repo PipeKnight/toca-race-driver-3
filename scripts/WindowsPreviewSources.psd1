@@ -98,6 +98,7 @@
         'ps2-native-recomp-z-zzzzzzzzzzzz-scale-cache.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzz-voice-trace.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzz-present-times.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzzzzzz-soft-paint.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

@@ -1,0 +1,45 @@
+--- a/runtime/src/gs/gpu/gs.wgsl
++++ b/runtime/src/gs/gpu/gs.wgsl
+@@ -30,6 +30,7 @@
+ // HAS_MIP = true (built in the background, used by the batches that carry a mipmap table). With false every use below folds away.
+ override HAS_MIP: bool = false;
+ override AF_TAPS: u32 = 0u;
++override TOCA_SOFT_PAINT: bool = false;
+ override MIP_MODE: u32 = 0u;
+ 
+ // Where a*b+c is fused into one rounding differs between shader compilers: FXC and the graphics drivers fuse their own way and
+@@ -1465,6 +1466,15 @@
+                 dv = cd;
+             }
+             var o = (((av - bv) * cc) >> vec3<u32>(7u)) + dv;
++            // The 128x128 RGB reflection map is composited over the livery.
++            // Roll off only the reflected light on bright paint. Leave the base intact.
++            if (TOCA_SOFT_PAINT && has(s, F_TME) && !has(s, F_FST) && !has(s, F_FGE) && !has(s, F_ZMSK) &&
++                s.tw == 7u && s.th == 7u && s.tpsm == PSMCT24 &&
++                ba == 1u && bb == 2u && bc == 0u && bd == 0u) {
++                let base_rgb = o - cs;
++                let room = clamp(vec3<i32>(255) - base_rgb, vec3<i32>(0), vec3<i32>(159));
++                o = base_rgb + (cs * room + vec3<i32>(79)) / vec3<i32>(159);
++            }
+             if (colclamp) {
+                 o = clamp(o, vec3<i32>(0), vec3<i32>(255));
+             } else {
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -5344,6 +5344,8 @@
+     const unsigned taps = af == "4" ? 4u : af == "2" ? 2u : 0u;
+     const auto filter = os::env("PS2_MIP_FILTER");
+     const unsigned mip_mode = filter == "base" ? 1u : filter == "blend" ? 2u : 0u;
++    // Keep shader overrides independent of this optional built-in effect.
++    const bool soft_paint = shader_text.empty() && os::env("PS2_TOCA_SOFT_PAINT") == "1";
+     const bool road_options = shader_text.empty() || (shader_text.find("override AF_TAPS") != std::string::npos &&
+         shader_text.find("override MIP_MODE") != std::string::npos);
+     if (road_options && (taps || mip_mode))
+@@ -5393,6 +5395,7 @@
+         set(has_edges, "EDGE_CLAMP", edges ? 1.0 : 0.0);
+         set(road_options && entry == kRaster, "AF_TAPS", static_cast<double>(taps));
+         set(road_options && entry == kRaster, "MIP_MODE", static_cast<double>(mip_mode));
++        set(soft_paint && entry == kRaster, "TOCA_SOFT_PAINT", 1.0);
+         set(has_mip, "HAS_MIP", mip ? 1.0 : 0.0);
+         set(has_strips, "STRIPS", strips && !g_split ? 1.0 : 0.0);  // (the plain programs get false and TILE rows)
+         set(has_split, "SPLIT", strips && g_split ? 1.0 : 0.0);       // the strip programs of split tiles (PS2_GPU_STRIPS=2)

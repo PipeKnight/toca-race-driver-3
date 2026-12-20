@@ -62,3 +62,36 @@ two worker jobs per field when enabled. The 900-field worker runs averaged
 51.55 and 58.68 Hz versus 57.12 and 58.51 Hz without it. Guest PCM matched
 and none ran dry. Leave the default alone until the slowdowns can be
 isolated from scheduling and the additional threads show a benefit.
+
+## Optional paint highlight roll-off
+
+The default image is unchanged. For the built-in GPU shader set
+`PS2_TOCA_SOFT_PAINT=1` before launch. Unset the variable to restore
+the original blend. A custom shader supplied via PS2_GS_SHADER takes
+precedence. This option is separate from the VU1 timing correction.
+
+Removing every blended perspective draw on the daytime Clio grid also
+removed the bodywork. A narrower test identified a 128×128 PSMCT24
+reflection texture. That pass uses destination RGB multiplied by the
+source alpha, then adds the reflection. The option reduces only that
+last addition as each underlying channel rises above 96. This leaves
+dark glass alone. It does not repair low-poly normals or reconstruct
+detail already clipped in the diffuse pass. The pass is recognized by
+state rather than a unique material ID. Check other cars, weather and
+night lighting before considering a default change.
+
+Use two clean Direct3D 12 runs from the same Clio checkpoint near field
+7020. Hold Cross at 7028 for 340 fields. Capture 7095, 7168 and 7280 to
+binary PPM at a single scale per pair. Repeat at 1× and 4×.
+
+```powershell
+python scripts/Check-ClioPaint.py before after
+```
+
+At field 7168 fully white pixels in the hatch sample fell from 94.74%
+to 0.10% at 1× and 95.29% to 0.06% at 4×. The roof still had 45.59%
+and 44.47% fully white pixels respectively. The checker also requires
+at least 90% of the original region brightness and identical glass,
+sky, road and gauge samples. All six default captures matched the prior
+build byte for byte. Some triangular shading remains visible on the
+number plate and hatch. Check the original vertex lighting separately.
