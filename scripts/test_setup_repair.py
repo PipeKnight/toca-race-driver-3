@@ -39,10 +39,12 @@ class CacheTest(unittest.TestCase):
             self.assertEqual(runner.with_name('dxcompiler.dll').read_bytes(), b'compiler')
             runner.with_name('dxcompiler.dll').unlink()
             runner.with_name('dxil.dll').write_bytes(b'different')
+            os.utime(runner.with_name('dxil.dll'), (1100000000, 1100000000))
             self.assertFalse(repair(backend, runner))
             self.assertFalse(runner.with_name('dxcompiler.dll').exists())
             self.assertEqual(runner.with_name('dxil.dll').read_bytes(), b'different')
             runner.with_name('dxil.dll').write_bytes(b'validator')
+            os.utime(runner.with_name('dxil.dll'), (1100000000, 1100000000))
             with patch.object(self.stage.shutil, 'copyfile', side_effect=PermissionError()):
                 self.assertFalse(repair(backend, runner))
             self.assertTrue(repair(backend, runner))

@@ -62,8 +62,17 @@ def repair_shader_compiler(backend, runner):
         if not all((source / n).is_file() and (source / n).stat().st_size for n in names):
             return False  # FXC is still supported when setup could not get DXC.
         # Never combine local overrides with a different compiler distribution.
-        import filecmp
-        if any(not filecmp.cmp(source / n, runner.parent / n, shallow=False)
+        # A same-size replacement may keep the timestamp used by filecmp's cache.
+        def matches(left, right):
+            with left.open("rb") as a, right.open("rb") as b:
+                while True:
+                    chunk = a.read(65536)
+                    if chunk != b.read(65536):
+                        return False
+                    if not chunk:
+                        return True
+
+        if any(not matches(source / n, runner.parent / n)
                for n in names if n not in missing):
             return False
         with tempfile.TemporaryDirectory(dir=runner.parent) as tmp:
