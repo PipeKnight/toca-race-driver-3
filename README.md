@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.22
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.22)
+
+At 2× and higher, small indexed HUD sprites that shrink their source textures can keep fine strokes inside each pixel. This does not replace the original fonts. Native-scale GPU readback now shares a submission with preceding draws when possible. The desktop runtime also gains stereo voice diagnostics. The engine-only sound report remains under investigation. The new voice group monitor can detect short gaps even with other sounds playing.
+
 ## Changes in v1.0.21
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.21)
