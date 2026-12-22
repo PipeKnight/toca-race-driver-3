@@ -65,7 +65,7 @@ isolated from scheduling and the additional threads show a benefit.
 
 ## Paint highlight roll-off
 
-The built-in GPU shader now softens the paint highlight by default.
+The built-in GPU shader softens the paint highlight by default.
 Set `PS2_TOCA_SOFT_PAINT=0` before launch for the original blend.
 A custom shader supplied via PS2_GS_SHADER takes
 precedence. This option is separate from the VU1 timing correction.
@@ -73,7 +73,7 @@ precedence. This option is separate from the VU1 timing correction.
 Removing every blended perspective draw on the daytime Clio grid also
 removed the bodywork. A narrower test identified a 128×128 PSMCT24
 reflection texture. That pass uses destination RGB multiplied by the
-source alpha, then adds the reflection. The option reduces only that
+source alpha, then adds the reflection. Version 1.0.20 reduces only that
 last addition as each underlying channel rises above 96. This leaves
 dark glass alone. It does not repair low-poly normals or reconstruct
 detail already clipped in the diffuse pass. The pass is recognized by
@@ -92,8 +92,17 @@ to 0.10% at 1× and 95.29% to 0.06% at 4×. The roof still had 45.59%
 and 44.47% fully white pixels respectively. The checker also requires
 at least 90% of the original region brightness and identical glass,
 sky, road and gauge samples. All six captures with the new default passed.
-Some triangular shading remains visible on the
-number plate and hatch. Check the original vertex lighting separately.
+
+The follow-up separates the texture, interpolated vertex lighting and
+reflection passes. The diagonal on the number plate is visible in the
+lighting alone. Even without reflections, modulation saturates the roof.
+The new curve preserves the RGB ratios of the light on the 256×256
+indexed body pass above a peak of 210 before modulation can clip it.
+Strong reflections also fall off gradually. Both changes use the same
+paint switch. At both scales all six roof and hatch samples were free
+of pure white clipping and passed the brightness and control checks.
+The plate still has a visible diagonal. This addresses highlight loss,
+leaving the original mesh and vertex normals in place.
 
 ## Windows display recovery and short audio gaps
 
@@ -120,3 +129,32 @@ phases. With automatic recovery at fixed scale, dry events fell from
 dry and at 500 ms all did. The test also checks recovery to normal tempo.
 The upstream length check now accounts for the partial search window at
 end of input introduced by the earlier audio stall patch.
+
+For a longer check, replay 4,600 fields from 7020 with Cross held for
+1,400 fields. At native scale, even Vulkan blocked for 5.43 seconds in
+presentation and audio went dry for about five seconds. With Vulkan
+rendering and accelerated SDL D3D11 presentation, the same input averaged
+59.89 FPS with no underruns. The pre-device audio was byte-identical.
+Voice tracing covered 766 windows of 100 ms. Activity moved between
+voices, so this cannot exclude an isolated engine effect cutting out.
+
+When a previous automatic Vulkan retry itself logged a presentation
+stall of at least one second, the next automatic launch at 1× to 4×
+tries the accelerated SDL path. This is a one-launch recovery. Manual
+backend and presentation selections take precedence. Low Spec, the
+single-thread path and higher scales keep their existing presentation.
+
+On the Clio sponsor panel at field 7168, the red lighting values on one
+triangle were 233, 132 and 135. The bright wedge was absent from the
+unlit texture. Limit only a first-corner outlier on rectangular livery
+tiles with two similar neighbours, within the existing paint pass.
+Check fields 7095, 7168 and 7280 at 1× and 4× with Check-ClioPaint.py.
+The sampled glass, road and overlay stay unchanged. This check covers
+one car and camera. Other reflective materials still need separate tests.
+
+To exercise the engine mix, repeat the 7020 checkpoint for 3400 fields,
+then add Cross at 8750 for 310 fields, Square at 9150 for 180 and Cross
+at 9500 for 490 to the initial 1400-field acceleration. With voice tracing,
+Check-VoiceTrace.py found no silent window in core 0 voices 0 through 11
+over 566 samples of 100 ms. The loudest voice changed from 10 at rest
+to 0 under acceleration. This tests the mix, not individual engine loops.
