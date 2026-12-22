@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.20
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.20)
+
+The Windows launcher tries Vulkan on the next start after a long display stall on automatic Direct3D 12. Fixed render scales now have extra audio reserve for short interruptions. Standard shader warm-up includes 3×. The built-in shader reduces blown highlights on the Clio. Set PS2_TOCA_SOFT_PAINT=0 to restore the previous blend. Some angular reflections remain. Long driver stalls and individual engine sound dropouts are still under investigation.
+
 ## Changes in v1.0.19
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.19)
