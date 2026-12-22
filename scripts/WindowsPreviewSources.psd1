@@ -104,6 +104,10 @@
         'ps2-native-recomp-z-zzzzzzzzzzzzzz-fifo-copy.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzz-stereo-bus.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzz-vu0-returns.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzz-audio-drain.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzz-sdl-timing.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzz-sdl-submit.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzz-hud-samples.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'
