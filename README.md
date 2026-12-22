@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.21
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.21)
+
+Reduced clipping on bright paint and softened the Clio plate lighting. If both automatic Direct3D 12 and Vulkan presentation stall, the prepared Windows launcher tries accelerated SDL output on the next launch at 1× through 4×. This can prevent audio starvation during display stalls. Engine-only dropouts have not been independently reproduced. Tested on Windows with SLUS-21182. Other disc revisions remain unverified.
+
 ## Changes in v1.0.20
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.20)
