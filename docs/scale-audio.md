@@ -143,3 +143,18 @@ stall of at least one second, the next automatic launch at 1× to 4×
 tries the accelerated SDL path. This is a one-launch recovery. Manual
 backend and presentation selections take precedence. Low Spec, the
 single-thread path and higher scales keep their existing presentation.
+
+On the Clio sponsor panel at field 7168, the red lighting values on one
+triangle were 233, 132 and 135. The bright wedge was absent from the
+unlit texture. Limit only a first-corner outlier on rectangular livery
+tiles with two similar neighbours, within the existing paint pass.
+Check fields 7095, 7168 and 7280 at 1× and 4× with Check-ClioPaint.py.
+The sampled glass, road and overlay stay unchanged. This check covers
+one car and camera. Other reflective materials still need separate tests.
+
+To exercise the engine mix, repeat the 7020 checkpoint for 3400 fields,
+then add Cross at 8750 for 310 fields, Square at 9150 for 180 and Cross
+at 9500 for 490 to the initial 1400-field acceleration. With voice tracing,
+Check-VoiceTrace.py found no silent window in core 0 voices 0 through 11
+over 566 samples of 100 ms. The loudest voice changed from 10 at rest
+to 0 under acceleration. This tests the mix, not individual engine loops.
