@@ -1,0 +1,69 @@
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -5051,7 +5051,7 @@
+     }
+     if (order.empty()) {
+ #ifdef _WIN32
+-        if (hw::enabled()) {  // PS2_GPU_HW=1: on the one Windows laptop tried the card path ran faster on Vulkan while the painter is faster on Direct3D 12; PS2_GPU_BACKEND still wins.
++        if (hw::enabled() || os::env("PS2_TOCA_RETRY_VULKAN") == "1") {  // PS2_GPU_HW=1: on the one Windows laptop tried the card path ran faster on Vulkan while the painter is faster on Direct3D 12; PS2_GPU_BACKEND still wins.
+             order.push_back({WGPUInstanceBackend_Vulkan, "Vulkan"});
+             order.push_back({WGPUInstanceBackend_DX12, "Direct3D 12"});
+         } else
+@@ -5250,7 +5250,7 @@
+         if (wgpuDeviceGetLimits(g_device, &limits) == WGPUStatus_Success) {
+             NativePrograms active;
+             active.exchange();
+-            for (unsigned scale : {1u, 2u, 4u, 6u, 8u}) {
++            for (unsigned scale : {1u, 2u, 3u, 4u, 6u, 8u}) {
+                 if (scale == 1 && native_programs.ready) continue;
+                 if (scale >= 6 && g_scale < 6 && warm != "1") continue;
+                 if (scale < 6 && !regular && !(scale == 1 && g_scale >= 6)) continue;
+@@ -5358,7 +5358,7 @@
+     const auto filter = os::env("PS2_MIP_FILTER");
+     const unsigned mip_mode = filter == "base" ? 1u : filter == "blend" ? 2u : 0u;
+     // Keep shader overrides independent of this optional built-in effect.
+-    const bool soft_paint = shader_text.empty() && os::env("PS2_TOCA_SOFT_PAINT") == "1";
++    const bool soft_paint = shader_text.empty() && os::env("PS2_TOCA_SOFT_PAINT") != "0";
+     const bool road_options = shader_text.empty() || (shader_text.find("override AF_TAPS") != std::string::npos &&
+         shader_text.find("override MIP_MODE") != std::string::npos);
+     if (road_options && (taps || mip_mode))
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2184,7 +2184,8 @@
+     const std::string stretch = ps2::os::env("PS2_AUDIO_STRETCH"), stretch_max = ps2::os::env("PS2_AUDIO_STRETCH_MAX");
+     config.stretch = stretch != "0";
+     if (const double limit = std::atof(stretch_max.c_str()); limit >= 1.5 && limit <= 20.0) config.max_ratio = limit;
+-    const bool automatic = g_auto_scale.enabled && stretch_max.empty() && config.stretch;
++    // Fixed scales also encounter isolated presentation stalls.
++    const bool automatic = stretch_max.empty() && config.stretch;
+     if (automatic) config.max_ratio = 8.0;
+     static ps2sound::SoundPipe pipe(config);
+     if (automatic) pipe.enable_scale_recovery();
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -305,7 +305,11 @@
+     const double rate = rate_.load(std::memory_order_relaxed), gap = frame_gap_.load(std::memory_order_relaxed);
+     const double last = last_push_.load(std::memory_order_relaxed);
+     const double deadline = scale_deadline_.load(std::memory_order_relaxed);
+-    const double s_min = 1.0 / (deadline >= 0.0 && now >= deadline ? 5.0 : config_.max_ratio);
++    // Use the deeper reserve only after the producer misses two PAL
++    // frames. Retain the normal cap during continuous slow play and
++    // respect an explicit PS2_AUDIO_STRETCH_MAX (negative deadline).
++    const bool late = last >= 0.0 && now - last > 0.040 && rate >= kHealthy;
++    const double s_min = 1.0 / (deadline >= 0.0 && now >= deadline && !late ? 5.0 : config_.max_ratio);
+     if (last >= 0.0 && now - last > kHeld) return 1.0;  // the game is held (a window dragged, a message box): what is left plays out at the plain speed
+     double s = 1.0;
+     if (rate < kHealthy) s = rate + (level_ms_ - config_.target_ms) / 1000.0 / kTrimSeconds;
+--- a/tests/stretch_test.cpp
++++ b/tests/stretch_test.cpp
+@@ -180,7 +180,9 @@
+ void test_ratio(const char *name, const Frames &in, double hz, double ratio, bool pitch_check = true, bool smooth_check = true) {
+     const double tempo = 1.0 / ratio;
+     const Run run = run_stretcher(in, tempo);
+-    const double expected = (static_cast<double>(in.size() / 2) - (Stretcher::kSeek + Stretcher::kHop)) * ratio;  // the last step needs its search range in the input
++    // The stall patch drains a partial search window at EOF. The last
++    // candidate must satisfy nom - kSeek <= head - 2 * kHop.
++    const double expected = (static_cast<double>(in.size() / 2) - (2 * Stretcher::kHop - Stretcher::kSeek)) * ratio;
+     const double got = static_cast<double>(run.out.size() / 2);
+     check(std::fabs(got - expected) < Stretcher::kHop + 1024, fmt("length: %.0f frames for %.0f expected (ratio %.1f)", got, expected, ratio).c_str(), name);
+     check(run.starved == 0, "no block came back short while there was input", fmt("%.0f short blocks", run.starved));

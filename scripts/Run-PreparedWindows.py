@@ -288,6 +288,30 @@ def report_new_session(data, before, env):
         report_video(created.pop(), requested)
 
 
+def retry_vulkan(logs, env):
+    """Reorder automatic adapters for one launch after a long DX12 stall."""
+    if (not logs or env.get("PS2_GPU_BACKEND") or "PS2_TOCA_RETRY_VULKAN" in env
+            or env.get("PS2_TOCA_SDL_PRESENT") == "1" or "PS2_SDL_RENDERER" in env):
+        return False
+    try:
+        # Inspect only the preceding native session, even after a crash.
+        with max(logs, key=lambda p: p.name).open("rb") as stream:
+            header = stream.read(65536)
+            size = stream.seek(0, 2)
+            stream.seek(max(0, size - 524288))
+            tail = stream.read(524288)
+    except OSError:
+        return False
+    if (b"[window] presenting through WebGPU" not in header
+            or not re.search(rb"(?m)^\[gpu\] graphics API: Direct3D 12 \(the default on Windows", header)
+            or b"PS2_TOCA_RETRY_VULKAN=1" in header):
+        return False
+    stalls = re.finditer(rb"(?m)^\[present\] (?:submitting and presenting a picture took |"
+                         rb"getting the next screen picture: status [^\r\n]{1,60} after )([0-9]{1,9}) ms ",
+                         header + b"\n" + tail)
+    return any(int(event[1]) >= 1000 for event in stalls)
+
+
 def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
     data = args.DataDirectory
     temp = data / 'temp'
@@ -330,6 +354,9 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
     if env.get('RECOMPLAUNCHER') == '1' and not env.get('PS2_RECORD'):
         env['PS2_RECORD'] = '0'
     before = runner_logs(data)
+    if retry_vulkan(before, env):
+        env["PS2_TOCA_RETRY_VULKAN"] = "1"
+        print("Previous Direct3D 12 display stall. Trying Vulkan first for this session.", flush=True)
     status = subprocess.run(command, cwd=data, env=env, check=False).returncode
     report_new_session(data, before, env)
     return status
