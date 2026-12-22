@@ -63,11 +63,11 @@ two worker jobs per field when enabled. The 900-field worker runs averaged
 and none ran dry. Leave the default alone until the slowdowns can be
 isolated from scheduling and the additional threads show a benefit.
 
-## Optional paint highlight roll-off
+## Paint highlight roll-off
 
-The default image is unchanged. For the built-in GPU shader set
-`PS2_TOCA_SOFT_PAINT=1` before launch. Unset the variable to restore
-the original blend. A custom shader supplied via PS2_GS_SHADER takes
+The built-in GPU shader now softens the paint highlight by default.
+Set `PS2_TOCA_SOFT_PAINT=0` before launch for the original blend.
+A custom shader supplied via PS2_GS_SHADER takes
 precedence. This option is separate from the VU1 timing correction.
 
 Removing every blended perspective draw on the daytime Clio grid also
@@ -77,8 +77,7 @@ source alpha, then adds the reflection. The option reduces only that
 last addition as each underlying channel rises above 96. This leaves
 dark glass alone. It does not repair low-poly normals or reconstruct
 detail already clipped in the diffuse pass. The pass is recognized by
-state rather than a unique material ID. Check other cars, weather and
-night lighting before considering a default change.
+state. Coverage beyond this car, weather and lighting remains limited.
 
 Use two clean Direct3D 12 runs from the same Clio checkpoint near field
 7020. Hold Cross at 7028 for 340 fields. Capture 7095, 7168 and 7280 to
@@ -92,6 +91,32 @@ At field 7168 fully white pixels in the hatch sample fell from 94.74%
 to 0.10% at 1× and 95.29% to 0.06% at 4×. The roof still had 45.59%
 and 44.47% fully white pixels respectively. The checker also requires
 at least 90% of the original region brightness and identical glass,
-sky, road and gauge samples. All six default captures matched the prior
-build byte for byte. Some triangular shading remains visible on the
+sky, road and gauge samples. All six captures with the new default passed.
+Some triangular shading remains visible on the
 number plate and hatch. Check the original vertex lighting separately.
+
+## Windows display recovery and short audio gaps
+
+After a display acquisition or submission stall of at least one second
+on automatic Direct3D 12, the next prepared launch tries Vulkan first.
+Direct3D 12 stays available if initialization fails. Explicit backend
+choices win. Set `PS2_TOCA_RETRY_VULKAN=0` to opt out. This only uses the
+newest native log's header and last 512 KiB. It cannot unblock a driver
+call already in progress.
+
+At field 7020, replay the same 1,820 fields with Cross held. At 4×
+Direct3D 12 averaged 37.56 FPS, Vulkan 59.81 and the automatic retry
+path 59.97. At 1× Direct3D 12 averaged 59.86. Three explicit runs gave
+identical pre-device audio and zero dry events. The slow 4× run stretched
+36 seconds of device output. The retry run needed no stretching. These
+are short local samples. A separate 4.603 s display stall on the old
+path exceeds the sound reserve by a wide margin.
+
+Build `scripts/Check-AudioGaps.cpp` with C++20, the patched backend on
+the include path and its `host/stretch.cpp`. Simulated producer delays
+cover 480, 512 and 1,024 sample requests, both field rates and ten
+phases. With automatic recovery at fixed scale, dry events fell from
+259 to 88. None occurred through 380 ms. At 420 ms 28 of 60 cases ran
+dry and at 500 ms all did. The test also checks recovery to normal tempo.
+The upstream length check now accounts for the partial search window at
+end of input introduced by the earlier audio stall patch.
