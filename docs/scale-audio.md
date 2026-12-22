@@ -158,3 +158,35 @@ at 9500 for 490 to the initial 1400-field acceleration. With voice tracing,
 Check-VoiceTrace.py found no silent window in core 0 voices 0 through 11
 over 566 samples of 100 ms. The loudest voice changed from 10 at rest
 to 0 under acceleration. This tests the mix, not individual engine loops.
+
+For the same test set PS2_VOICE_TRACE=1 and PS2_VOICE_BUS=0:0-11.
+The optional bus monitor sums the selected voices after routing, gain
+and envelopes. It measures the longest consecutive run with both
+channels below 128 in absolute amplitude, including runs across window
+boundaries. Run `python scripts/Check-VoiceTrace.py runner.log --max-quiet-ms 20`.
+The check fails on missing windows, a different bus or a gap of at least
+960 samples at 48 kHz. Neither variable is required for normal play.
+
+In the NTSC Clio replay the longest gap was 50 samples (1.04 ms) across
+566 windows. No device underrun occurred. Heavy load stretched 56.63 s
+of game audio to 87.62 s. This separates rate problems from dry-mix
+silence. A single missing engine layer can still be masked by another
+voice in the same bank. Repeat on the PAL tutorial and isolate the
+voice groups by throttle response before changing the mixer.
+
+### Throttle control and device output
+
+Compare 900 fields with no input against the first 900 fields with
+Cross held from 7028. Count 100 ms windows where any voice in each
+group reaches 128. On core 0 the counts for voices 0–3, 4–7 and 8–11
+were 0/0/150 at idle and 108/116/22 with throttle in two repeats.
+Testing just the idle voices would incorrectly report a dropout.
+
+For the 3400-field repeat hold Cross for 1400 fields at 7028, 310
+at 8750 and 490 at 9500. Hold Square for 180 at 9150. Record both
+PS2_AUDIO_HEARD=device.wav and PS2_DUMP_AUDIO=chip.wav. The second
+run had the same longest bus gap and zero dropped samples. After
+trimming 100 ms at both ends, no 10 ms block in either stereo output
+had a peak below 128. The device played 56.61 s in 57.83 s. Sound
+stretching varied with load even though the bank stayed active.
+Check the affected car and camera on PAL before inferring a cause.
