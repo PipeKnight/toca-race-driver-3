@@ -1,0 +1,68 @@
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -767,6 +767,9 @@
+     unsigned armed = 0, quiet = 0, changes = 0;
+     unsigned pitch[2] = {}, level[2] = {}, source[2] = {};
+ 
++    unsigned main_motion = 0;
++    unsigned aux_pitch[2] = {}, aux_source[2] = {}, aux_motion = 0;
++
+     void step(const Core &core, const Routing &route, std::uint32_t noise) {
+         const auto &v = core.voices;
+         auto group = [&](int first, int count) {
+@@ -775,7 +778,20 @@
+                     v[i].pitch != v[first].pitch || (noise & (1u << i))) return false;
+             return v[first].ssa != v[first + 1].ssa;
+         };
+-        const bool pair = group(8, 2) || group(10, 2);
++        // Long gaps need independent evidence of a running engine.
++        // Changes of sample or pair alone are not RPM updates.
++        bool pair = false;
++        if (aux_motion) --aux_motion;
++        if (main_motion) --main_motion;
++        for (int j = 0; j < 2; ++j) {
++            const int i = 8 + 2 * j;
++            const bool match = group(i, 2);
++            pair |= match;
++            if (match && aux_pitch[j] && v[i].ssa == aux_source[j] && v[i].pitch != aux_pitch[j])
++                aux_motion = 330; // 220 ms at 48 kHz
++            aux_pitch[j] = match ? v[i].pitch : 0;
++            aux_source[j] = v[i].ssa;
++        }
+         bool valid[2] = {};
+         bool muted = true, moved = false, heard = false;
+         for (int i = 0; i < 12; ++i) {
+@@ -797,20 +813,29 @@
+         }
+         const bool bank = pair && (valid[0] || valid[1]);
+         if (!muted) {
++            main_motion = 0;
+             if (heard && bank) armed = 330;
+             quiet = changes = 0;
+         } else if (armed) {
+-            ++quiet;
+-            if (bank && moved && quiet < 15000) {
++            quiet = std::min(quiet + 1u, 15000u);
++            if (bank && moved && (quiet < 15000 || aux_motion)) {
+                 changes = std::min(changes + 1u, 2u);
+-                if (changes == 2) armed = 330;
++                if (changes == 2) {
++                    armed = 330;
++                    main_motion = 660;
++                }
++            } else if (bank && changes == 2 && main_motion && aux_motion == 330) {
++                // A PAL downshift can hold the main loop at one pitch for
++                // over 220 ms while the auxiliary loop keeps changing.
++                // Only a fresh update can bridge it, at most 440 ms total.
++                armed = std::max(armed, std::min(main_motion, 330u));
+             }
+         }
+         if (armed) --armed;
+         if (armed && quiet == 750 && changes == 2)
+             std::fprintf(stderr, "[engine] muted for 500 ms with continuing pitch updates, live mix enabled\n");
+         // The short bridge has faded out by 156 ms. Renew this one only
+-        // while the game changes pitch, for at most ten seconds.
++        // on pitch changes. After ten seconds require both layers to move.
+         for (int j = 0; j < 2; ++j) {
+             if (quiet > 222 && changes == 2 && armed > 12 && pair && valid[j])
+                 level[j] = std::min(level[j] + 1u, 12u);

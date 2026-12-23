@@ -198,6 +198,15 @@
       ]
     },
     {
+      "id": "engine-cutouts",
+      "label": "Engine sound",
+      "in": "args",
+      "choices": [
+        { "label": "Default", "args": [] },
+        { "label": "Soften engine cutouts", "args": ["--soften-engine-cutouts"] }
+      ]
+    },
+    {
       "id": "controller-layout",
       "label": "Controller layout",
       "in": "args",

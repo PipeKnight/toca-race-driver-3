@@ -35,6 +35,7 @@ while (($#)); do
         --direct) direct=1 ;;
         --inspect-disc) inspect=1 ;;
         --no-save) save=0 ;;
+        --soften-engine-cutouts) export PS2_TOCA_ENGINE_BLEND=1 ;;
         --wide-camera) export PS2_WIDE_CAMERA=1; extra+=(--widescreen) ;;
         --widescreen) extra+=(--widescreen) ;;
         --controller-layout)
@@ -86,7 +87,7 @@ while (($#)); do
         --help)
             printf '%s\n' "Usage: AppRun --disc PATH [--data-dir PATH] [--setup-dir PATH]" \
                 '              [--prepare | --direct] [--windowed | --fullscreen] [--no-save]' \
-                '              [--frame-limit COUNT] [--inspect-disc]' \
+                '              [--frame-limit COUNT] [--inspect-disc] [--soften-engine-cutouts]' \
                 '              [--widescreen] [--wide-camera] [--road-filter off|2|4] [--mip-filter guest|base|blend] [--window-size WIDTHxHEIGHT] [--render-scale 1|2|3|4|6|8|auto|low-spec|low-spec-single] [--graphics-api auto|vulkan] [--presentation standard|sdl]' \
                 '              [--controller-layout classic|racing-triggers|wheel]'
             exit 0 ;;

@@ -20,13 +20,13 @@ using System.Windows.Forms;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.24";
+    internal const string Version = "1.0.25";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
         "Double-click the EXE to choose or reopen a PS2 disc image.\nUsage: TocaRecomp-Windows-x64.exe --disc PATH [--data-dir PATH] [--setup-dir PATH]\n" +
         "                     [--windowed | --fullscreen] [--direct | --setup-only] [--road-america PATH]\n" +
-        "                     [--dtm-mod PATH] [--no-save] [--frame-limit COUNT]\n\n" +
+        "                     [--dtm-mod PATH] [--no-save] [--frame-limit COUNT] [--soften-engine-cutouts]\n\n" +
         "Run TOCA Race Driver 3 for Windows 11 x64 using your retail PS2 disc.\n" +
         "--disc PATH          ISO, DVD CHD, or folder containing the extracted disc files.\n" +
         "--data-dir PATH      Saves, settings, caches, and runtime logs. Defaults to the launcher folder.\n" +
@@ -49,6 +49,7 @@ internal static class TocaRecomp
         "--prepare           Build the local runner and exit (--setup-only also works).\n" +
         "--inspect-disc      Print the disc's serial, revision and video mode.\n" +
         "--no-save           Run without a memory card.\n" +
+        "--soften-engine-cutouts  Mix live engine loops through brief losses of volume.\n" +
         "--frame-limit COUNT Stop after this many guest frames (0 means no limit).\n" +
         "--help              Show this help message.\n" +
         "--version           Show the launcher version.";
@@ -127,6 +128,7 @@ internal static class TocaRecomp
         bool setupOnly = false;
         bool inspectDisc = false;
         bool noSave = false;
+        bool softenEngine = false;
         uint frameLimit = 0;
 
         for (int index = 0; index < args.Length; index++)
@@ -196,6 +198,7 @@ internal static class TocaRecomp
                 case "--setup-only": setupOnly = true; break;
                 case "--inspect-disc": inspectDisc = true; break;
                 case "--no-save": noSave = true; break;
+                case "--soften-engine-cutouts": softenEngine = true; break;
                 case "--frame-limit":
                     if (++index == args.Length || !uint.TryParse(args[index], NumberStyles.None,
                         CultureInfo.InvariantCulture, out frameLimit))
@@ -277,7 +280,7 @@ internal static class TocaRecomp
         }
 
         var startInfo = new ProcessStartInfo(python, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
-        if (portable && screen.EngineBlend && Environment.GetEnvironmentVariable("PS2_TOCA_ENGINE_BLEND") == null)
+        if (softenEngine || (portable && screen.EngineBlend && Environment.GetEnvironmentVariable("PS2_TOCA_ENGINE_BLEND") == null))
             startInfo.EnvironmentVariables["PS2_TOCA_ENGINE_BLEND"] = "1";
         if (windowSize != null) startInfo.EnvironmentVariables["PS2_WINDOW_SIZE"] = windowSize;
         if (presentation != null)

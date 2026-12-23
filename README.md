@@ -1,10 +1,18 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.25
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.25)
+
+Game preparation now includes the finish handler on matching PAL and US builds. In a PAL tutorial test this avoided a 35.7-second compilation pause when entering the pit scene.
+
+The optional **Soften engine cutouts** setting follows the live engine layers through longer volume drops and short pitch holds. It stays off by default because it can also soften an intentional fade. It cannot restore stopped playback. [Tests and limits](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.25/docs/scale-audio.md)
+
 ## Changes in v1.0.24
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.24)
 
-The optional **Soften engine cutouts** setting in the Windows disc picker follows the active engine loops as the car accelerates. If the game mutes their volumes but keeps updating RPM, it can mix in a quiet live engine sound for up to about ten seconds. It turns off when the pitch stops changing. It cannot restore stopped voices or fix audio starvation. This setting defaults to off. Other launch methods can opt in with `PS2_TOCA_ENGINE_BLEND=1`. See [sound checks](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.24/docs/scale-audio.md) for limitations.
+The optional **Soften engine cutouts** setting in the Windows disc picker follows the active engine loops as the car accelerates. If the game mutes their volumes but keeps updating RPM, it can mix in a quiet live engine sound while the engine pitch changes. After ten seconds, a second layer also has to keep changing pitch. The fallback fades out if those updates stop. It cannot restore stopped voices or fix audio starvation. This setting defaults to off. Other launch methods can opt in with `PS2_TOCA_ENGINE_BLEND=1`. See [sound checks](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.24/docs/scale-audio.md) for limitations.
 
 When Vulkan is selected at 1× or 2× and the last session had a display stall of at least one second, the Windows launcher can retry with an accelerated SDL window copy. Explicit presentation settings take priority.
 
