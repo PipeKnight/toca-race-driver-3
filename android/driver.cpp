@@ -71,7 +71,30 @@ void present() {
 struct Audio {
     AAudioStream *stream = nullptr;
     uint64_t frames = 0, missed = 0;
+    int prime = 0;
     bool started = false;
+    bool start() {
+        if (AAudioStream_requestStart(stream) != AAUDIO_OK) {
+            ps2::halt("Cannot start audio. Check the output device and reopen.");
+            return false;
+        }
+        started = true;
+        __android_log_print(ANDROID_LOG_INFO, "Driver", "Audio started at %llu frames; xruns=%d",
+                            (unsigned long long)frames, AAudioStream_getXRunCount(stream));
+        return true;
+    }
+    bool pause() {
+        if (!started) return true;
+        if (AAudioStream_requestPause(stream) != AAUDIO_OK) return false;
+        auto state = AAudioStream_getState(stream);
+        if (state == AAUDIO_STREAM_STATE_PAUSING)
+            AAudioStream_waitForStateChange(stream, state, &state, 250000000);
+        if (state != AAUDIO_STREAM_STATE_PAUSED) return false;
+        started = false;
+        __android_log_print(ANDROID_LOG_INFO, "Driver", "Audio paused at %llu frames; xruns=%d",
+                            (unsigned long long)frames, AAudioStream_getXRunCount(stream));
+        return true;
+    }
     Audio() {
         AAudioStreamBuilder *builder = nullptr;
         if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return;
@@ -80,19 +103,30 @@ struct Audio {
         AAudioStreamBuilder_setSampleRate(builder, 48000);
         auto result = AAudioStreamBuilder_openStream(builder, &stream);
         AAudioStreamBuilder_delete(builder);
-        if (result != AAUDIO_OK || AAudioStream_requestStart(stream) != AAUDIO_OK) return;
-        started = true;
+        if (result != AAUDIO_OK) return;
+        // Prime with actual SPU2 batches only. Pause retains any queued frames.
+        prime = std::min({1920, AAudioStream_getBufferSizeInFrames(stream),
+                          2 * AAudioStream_getFramesPerBurst(stream)});
+        if (prime <= 0) return;
         ps2::set_audio_sink([this](const int16_t *pcm, size_t count) {
-            while (count && active && !stopping) {
-                auto n = AAudioStream_write(stream, pcm, count, 20000000);
+            while (count && !stopping) {
+                auto n = AAudioStream_write(stream, pcm, count, started ? 20000000 : 0);
                 if (n < 0 && n != AAUDIO_ERROR_TIMEOUT) {
                     ps2::halt("Audio device disconnected. Reopen to reconnect.");
                     return;
                 }
-                if (n <= 0) { missed += count; break; }
+                if (n <= 0) {
+                    if (!started) {
+                        if (!start()) return;
+                        continue;
+                    }
+                    missed += count;
+                    break;
+                }
                 frames += n;
                 count -= n;
                 pcm += 2 * n;
+                if (!started && int64_t(frames) - AAudioStream_getFramesRead(stream) >= prime && !start()) return;
             }
         });
     }
@@ -155,12 +189,13 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     ps2::boot(entry, {path});
     ps2::set_pad_connected(0, true);
     Audio audio;
-    if (!audio.started) return "Cannot start 48 kHz stereo audio. Check the output device and reopen.";
+    if (audio.prime <= 0) return "Cannot open 48 kHz stereo audio. Check the output device and reopen.";
     __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d", BOOT_FILE,
-                        gpu::mode() == gpu::Mode::primary, audio.started);
+                        gpu::mode() == gpu::Mode::primary, audio.prime > 0);
     auto next = Clock::now();
     options.on_vblank = [&] {
         while (!active && !stopping) {
+            if (!audio.pause()) { ps2::halt("Cannot pause the audio device. Reopen to reconnect."); return; }
             std::this_thread::sleep_for(20ms);
             next = Clock::now();
         }
