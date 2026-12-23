@@ -16,7 +16,10 @@ avdmanager create avd --name driver --package 'system-images;android-30;default;
 pid=$!
 cleanup() {
     if [[ $? != 0 ]]; then
-        tail -40 "$ANDROID_AVD_HOME/boot.log"
+        tail -10 "$ANDROID_AVD_HOME/boot.log"
+        if [[ -s $ANDROID_AVD_HOME/ui.xml ]]; then
+            grep -oE '(text|content-desc)="[^"]+"' "$ANDROID_AVD_HOME/ui.xml" || true
+        fi
         timeout 10 adb logcat -d -b crash | tail -50 || true
     fi
     kill "$pid" 2>/dev/null || true
@@ -33,32 +36,51 @@ adb shell wm dismiss-keyguard
 apk=local/android-build/preview/x86_64/$name-Android-x86_64-preview.apk
 app=$package.preview
 activity=$app/org.pipeknight.mobile.Driver
-launch() {
-    adb shell am start -W -n "$activity"
+snapshot() {
+    adb shell rm -f /data/local/tmp/driver.xml
     adb shell uiautomator dump /data/local/tmp/driver.xml
     adb exec-out cat /data/local/tmp/driver.xml > "$ANDROID_AVD_HOME/ui.xml"
+}
+tap() {
+    local x y
+    read -r x y < <(python3 - "$ANDROID_AVD_HOME/ui.xml" "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+node, = [n for n in ET.parse(sys.argv[1]).iter("node")
+         if sys.argv[2].lower() in (n.get("text", "").lower(), n.get("content-desc", "").lower())]
+x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+print((x+right)//2, (y+bottom)//2)
+PY
+)
+    adb shell input tap "$x" "$y"
+    if [[ $1 != Close ]]; then snapshot; fi
+}
+launch() {
+    adb shell am start -W -n "$activity"
+    snapshot
     grep -Fq "$boot" "$ANDROID_AVD_HOME/ui.xml"
     grep -Fiq 'Choose ISO' "$ANDROID_AVD_HOME/ui.xml"
     adb shell pidof "$app"
 }
 adb install "$apk"
 launch
-adb shell am force-stop "$app"
-disc="/sdcard/Android/data/$app/files/Disc.iso"
-echo "Not a DVD" > "$ANDROID_AVD_HOME/invalid.iso"
-adb push "$ANDROID_AVD_HOME/invalid.iso" "$disc"
+adb shell input keyevent BACK
+launch
 adb install -r "$apk"
 launch
-read -r x y < <(python3 - "$ANDROID_AVD_HOME/ui.xml" <<'PY'
-import re, sys, xml.etree.ElementTree as ET
-button, = [n for n in ET.parse(sys.argv[1]).iter("node") if n.get("text", "").lower() == "play installed disc"]
-x, y, right, bottom = map(int, re.findall(r"\d+", button.get("bounds")))
-print((x+right)//2, (y+bottom)//2)
-PY
-)
-adb shell input tap "$x" "$y"
-adb shell uiautomator dump /data/local/tmp/driver.xml
-adb exec-out cat /data/local/tmp/driver.xml > "$ANDROID_AVD_HOME/invalid.xml"
-grep -Fq 'Cannot read the PS2 boot program' "$ANDROID_AVD_HOME/invalid.xml"
+# Use the same scoped-storage picker as a player. The shell cannot populate
+# another application's external files directory on stock Android 11.
+echo "Not a DVD" > "$ANDROID_AVD_HOME/invalid.iso"
+adb push "$ANDROID_AVD_HOME/invalid.iso" /sdcard/Download/invalid.iso
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/invalid.iso
+tap "Choose ISO"
+if ! grep -Fq 'text="invalid.iso"' "$ANDROID_AVD_HOME/ui.xml"; then
+    if ! grep -Fq 'text="Downloads"' "$ANDROID_AVD_HOME/ui.xml"; then tap "Show roots"; fi
+    tap "Downloads"
+fi
+tap "invalid.iso"
+grep -Fq 'Cannot read the PS2 boot program' "$ANDROID_AVD_HOME/ui.xml"
 adb shell pidof "$app"
-echo "Android 11: launch, in-place reinstall, retained file and invalid ISO passed"
+tap Close
+timeout 20 adb shell "while pidof '$app' >/dev/null; do sleep 0.2; done"
+launch
+echo "Android 11: launch, Back, reinstall, document picker, invalid ISO and restart passed"

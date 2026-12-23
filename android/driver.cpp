@@ -20,21 +20,27 @@ namespace {
 namespace gpu = ps2::gs::gpu;
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
-std::mutex guard;
+std::mutex guard, inputGuard;
 ANativeWindow *window = nullptr;
 bool changed = true;
 std::atomic<bool> active{false}, stopping{false};
 mobile::Pad pad;
 uint16_t pending = 0;
 
-// Only the guest thread touches the swap chain. Hold the window until posting finishes.
-void present(bool racing) {
-    std::lock_guard lock(guard);
-    if (!active || !window) return;
+void readPad(bool racing) {
+    std::lock_guard lock(inputGuard);
     auto sample = pad;
     sample.buttons |= pending;
     pending = 0;
     sample.publish(racing);
+    // The backend's regular latch already ran before this vblank callback.
+    ps2::latch_pads_now();
+}
+
+// Only the guest thread touches the swap chain. Hold the window until posting finishes.
+void present() {
+    std::lock_guard lock(guard);
+    if (!active || !window) return;
     if (gpu::mode() == gpu::Mode::primary) {
         if (changed) {
             gpu::drop_android_surface();
@@ -43,6 +49,7 @@ void present(bool racing) {
                 ps2::halt("Cannot attach Vulkan. Reopen with software graphics.");
                 return;
             }
+            __android_log_print(ANDROID_LOG_INFO, "Driver", "Attached Vulkan surface");
         }
         ps2::present_frame();
         return;
@@ -63,6 +70,8 @@ void present(bool racing) {
 
 struct Audio {
     AAudioStream *stream = nullptr;
+    uint64_t frames = 0, missed = 0;
+    bool started = false;
     Audio() {
         AAudioStreamBuilder *builder = nullptr;
         if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return;
@@ -72,10 +81,16 @@ struct Audio {
         auto result = AAudioStreamBuilder_openStream(builder, &stream);
         AAudioStreamBuilder_delete(builder);
         if (result != AAUDIO_OK || AAudioStream_requestStart(stream) != AAUDIO_OK) return;
+        started = true;
         ps2::set_audio_sink([this](const int16_t *pcm, size_t count) {
             while (count && active && !stopping) {
                 auto n = AAudioStream_write(stream, pcm, count, 20000000);
-                if (n <= 0) break;
+                if (n < 0 && n != AAUDIO_ERROR_TIMEOUT) {
+                    ps2::halt("Audio device disconnected. Reopen to reconnect.");
+                    return;
+                }
+                if (n <= 0) { missed += count; break; }
+                frames += n;
                 count -= n;
                 pcm += 2 * n;
             }
@@ -140,8 +155,9 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     ps2::boot(entry, {path});
     ps2::set_pad_connected(0, true);
     Audio audio;
+    if (!audio.started) return "Cannot start 48 kHz stereo audio. Check the output device and reopen.";
     __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d", BOOT_FILE,
-                        gpu::mode() == gpu::Mode::primary, audio.stream != nullptr);
+                        gpu::mode() == gpu::Mode::primary, audio.started);
     auto next = Clock::now();
     options.on_vblank = [&] {
         while (!active && !stopping) {
@@ -149,9 +165,12 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
             next = Clock::now();
         }
         if (stopping) { ps2::halt("Stopped"); return; }
-        present(racing);
+        readPad(racing);
+        present();
         if (ps2::frames_run() % 250 == 0)
-            __android_log_print(ANDROID_LOG_INFO, "Driver", "Field %llu", (unsigned long long)ps2::frames_run());
+            __android_log_print(ANDROID_LOG_INFO, "Driver", "Field %llu audio=%llu missed=%llu xruns=%d",
+                                (unsigned long long)ps2::frames_run(), (unsigned long long)audio.frames,
+                                (unsigned long long)audio.missed, AAudioStream_getXRunCount(audio.stream));
         next += std::chrono::nanoseconds(1000000000 / (PAL_DISC ? 50 : 60));
         if (next < Clock::now() - 100ms) next = Clock::now();
         std::this_thread::sleep_until(next);
@@ -160,6 +179,8 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     options.on_vblank = {};
     gpu::drop_android_surface();
     ps2::flush_memory_card(true);
+    __android_log_print(ANDROID_LOG_INFO, "Driver", "Session ended after %llu fields; card flush returned: %s",
+                        (unsigned long long)ps2::frames_run(), ps2::halt_reason().c_str());
     return ps2::halt_reason();
 }
 }
@@ -189,14 +210,15 @@ JNI(void) Java_org_pipeknight_mobile_Driver_state(JNIEnv *, jclass, jint mode) {
     if (mode == 2) stopping = true;
     active = mode == 1;
     if (!active) {
-        std::lock_guard lock(guard);
+        std::lock_guard lock(inputGuard);
         pad = {};
         pending = 0;
     }
 }
 JNI(void) Java_org_pipeknight_mobile_Driver_input(JNIEnv *, jclass, jint keys, jint steer, jint l, jint r,
                                                   jint brake, jint gas) {
-    std::lock_guard lock(guard);
+    std::lock_guard lock(inputGuard);
+    if (!active) return;
     pending |= keys & ~pad.buttons;
     pad = {uint16_t(keys), uint8_t(steer), uint8_t(l), uint8_t(r), uint8_t(brake), uint8_t(gas)};
 }

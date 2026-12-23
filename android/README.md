@@ -22,8 +22,8 @@ It reads the ISO in place on every run. CHD, extracted folders and other revisio
 
 The CI APK interprets the EE and VU programs. Expect slow startup, low speed and audio gaps.
 CI checks the pad protocol and package structure. A separate x86-64 build must start on Android 11,
-survive an in-place reinstall and reject an invalid ISO before the ARM64 artifact is built.
-These checks do not measure gameplay,
+survive an in-place reinstall, reject an invalid ISO selected through the Android file picker
+and restart before the ARM64 artifact is built. These checks do not measure gameplay,
 save reload, controller response in a race or continuous audio.
 
 ## Local preparation

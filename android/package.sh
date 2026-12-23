@@ -25,7 +25,7 @@ cat >AndroidManifest.xml <<EOF
   <application android:allowBackup="false" android:extractNativeLibs="false" android:appCategory="game"
                android:icon="@mipmap/driver" android:label="$title $flavor"
                android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-    <activity android:name="org.pipeknight.mobile.Driver" android:screenOrientation="landscape"
+    <activity android:name="org.pipeknight.mobile.Driver" android:screenOrientation="landscape" android:launchMode="singleTask"
               android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|smallestScreenSize"
               android:exported="true">
       <intent-filter>

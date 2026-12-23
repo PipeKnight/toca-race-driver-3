@@ -65,8 +65,10 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         update();
     }
     protected void onDestroy() {
-        closing = true;
-        state(2);
+        // Back at the disc picker can leave this process alive for the next launch.
+        // Only a booted guest needs the irreversible native stop request.
+        closing = running;
+        state(running ? 2 : 0);
         super.onDestroy();
         // The native runtime is one boot per process. Let the guest flush its card first.
         if (ended) android.os.Process.killProcess(android.os.Process.myPid());
