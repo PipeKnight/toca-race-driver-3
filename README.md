@@ -1,10 +1,14 @@
 # TOCA Race Driver 3 PS2 recompilation
 
-## Unreleased
+## Changes in v1.0.24
 
-The optional **Soften engine cutouts** setting in the Windows disc picker follows the active engine loops as the car accelerates. If the game mutes their volumes but keeps updating RPM, it can mix in a quiet live engine sound for up to about ten seconds. It turns off when the pitch stops changing. It cannot restore stopped voices or fix audio starvation. This setting defaults to off. Other launch methods can opt in with `PS2_TOCA_ENGINE_BLEND=1`. See [sound checks](docs/scale-audio.md) for limitations.
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.24)
+
+The optional **Soften engine cutouts** setting in the Windows disc picker follows the active engine loops as the car accelerates. If the game mutes their volumes but keeps updating RPM, it can mix in a quiet live engine sound for up to about ten seconds. It turns off when the pitch stops changing. It cannot restore stopped voices or fix audio starvation. This setting defaults to off. Other launch methods can opt in with `PS2_TOCA_ENGINE_BLEND=1`. See [sound checks](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.24/docs/scale-audio.md) for limitations.
 
 When Vulkan is selected at 1× or 2× and the last session had a display stall of at least one second, the Windows launcher can retry with an accelerated SDL window copy. Explicit presentation settings take priority.
+
+Edge smoothing now accounts for the area covered by each output pixel when downscaling. The standalone Windows disc picker remembers your graphics API and render scale.
 
 ## Changes in v1.0.23
 
