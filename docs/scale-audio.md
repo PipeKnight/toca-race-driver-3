@@ -1,5 +1,21 @@
 # Manual resolution changes and sound
 
+## Optional host mix for engine cutouts
+
+The Clio can briefly set all twelve monitored engine volumes to zero while pitched loops keep advancing. In a rear impact on the NTSC disc, volume writes at 20.7407 and 20.8905 seconds after checkpoint restore bracketed the mute. The dry group fell below 128 for 191.104 ms. The output device continued playing other effects. Coasting instead of reversing avoided contact and reduced the longest quiet interval to 1.042 ms.
+
+Enable **Soften engine cutouts** in the standalone Windows picker, or use `PS2_TOCA_ENGINE_BLEND=1`. The host watches for two pitch-matched quartets and another pair. After 12 ms of group silence it can mix a quiet, currently running loop through the master gain with an 8 ms ramp. The contribution times out even during an intentional mute. Reset, voice re-key, changed sample source and disabled dry routing cancel the blend. The guest registers, capture rings, reverb and dry bus trace stay unchanged. A failure from Check-VoiceTrace.py remains a failure.
+
+Compare the same checkpoint with the option off and on. Dump chip.wav and align samples by index. The test case changed the output only during a 144 ms interval after impact. A separate 3,450-field fixed-camera drive and the no-contact control both produced identical PCM with either setting. Leave it off for strict guest audio. PAL, camera transitions and longer engine losses need separate checks.
+
+## Sustained mute while accelerating
+
+In the Clio capture the active quartet can move between voices 0–3 and 4–7, with auxiliary pairs at 8–9 or 10–11. The extended path needs an initially audible bank, followed by simultaneous zero volumes, a matching auxiliary pair and two pitch changes. It uses only live, routed voices. A re-key, source replacement, noise or routing change discards the affected contribution. Each pitch update can renew a 220 ms window up to ten seconds. The mix fades out when pitch stops changing. A 500 ms event in the runner log indicates this specific condition.
+
+For the regression test, mute voices 0–11 on core 0 from 5 to 10 seconds in a private test runner. Preserve pitch changes, envelopes, voice stepping and other sounds. The diagnostic dry bus must stay quiet for five seconds regardless of the host mix. Compare stereo PCM with the option off and on. Outside the mute and its 8 ms release the streams must agree. Also compare a normal drive without injection. The injected mute tests a possible cause. It cannot identify the cause of the original report by itself.
+
+## Separate scale-switch report
+
 The Windows PAL report changed from 4× to 2×, then 1× and back to 2×. The runner logged several seconds of shader work and five audio starvation events. At fixed resolution there were also long sections below 50 Hz. Those sections need separate CPU and graphics timing.
 
 The fixed-scale renderer now prepares 1×, 2× and 4× pipelines at startup and retains programs across manual switches. This trades startup time for shorter interruptions. A prepared native return takes precedence. The renderer still reserves the destination buffers before switching. Auto Scale, benchmarking, custom shaders and the hardware path skip the additional preparation. Low Spec skips the extra startup work. Use PS2_PREWARM_STANDARD=0 to skip the additional preparation on a fixed scale. A previously unseen 3× program may still compile on first use.

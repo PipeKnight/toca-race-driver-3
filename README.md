@@ -1,5 +1,15 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.24
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.24)
+
+The optional **Soften engine cutouts** setting in the Windows disc picker follows the active engine loops as the car accelerates. If the game mutes their volumes but keeps updating RPM, it can mix in a quiet live engine sound for up to about ten seconds. It turns off when the pitch stops changing. It cannot restore stopped voices or fix audio starvation. This setting defaults to off. Other launch methods can opt in with `PS2_TOCA_ENGINE_BLEND=1`. See [sound checks](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.24/docs/scale-audio.md) for limitations.
+
+When Vulkan is selected at 1× or 2× and the last session had a display stall of at least one second, the Windows launcher can retry with an accelerated SDL window copy. Explicit presentation settings take priority.
+
+Edge smoothing now accounts for the area covered by each output pixel when downscaling. The standalone Windows disc picker remembers your graphics API and render scale.
+
 ## Changes in v1.0.23
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.23)
@@ -140,6 +150,8 @@ If loud sounds crackle, try **F1 → Mix headroom**. Start with 3 dB and raise i
 If the picture freezes for seconds, try **Window presentation → SDL compatibility** in RecompLauncher or add `--presentation sdl` to the launch command. The GPU still renders the game. SDL copies the final image to the window in software, bypassing WebGPU presentation. This can add CPU load and limit image quality. Start at 1x and use windowed mode for comparison. Choose Standard or remove the flag to switch back. Changing this option requires a restart.
 
 The audio player can slow down sooner when a frame blocks sound production. It shortens the search for matching audio samples when the buffer is nearly empty and reduces the extra latency after a stall. This helps with brief interruptions. A long graphics or disk stall can still cause silence.
+
+In a standalone Windows build from this branch, the disc picker also remembers **Render scale** and **Graphics API**. Start with **Use game settings** and **Automatic**. If the race slows down and the sound stretches, lower the scale first. Compare graphics APIs at the same scale. The picker also saves these choices for standalone `--disc` launches. Explicit options or environment settings take precedence. RecompLauncher keeps its own settings.
 
 If Direct3D 12 stalls on Windows, try **Graphics API → Vulkan** in RecompLauncher or pass `--graphics-api vulkan`. The Windows executable also accepts `--graphics-api dx12`. Choose Automatic to restore the usual platform behavior. A command-line choice of `--graphics-api auto` clears an inherited backend preference. The Linux launcher accepts `auto` and `vulkan`. Try the same car and track before comparing the two APIs.
 

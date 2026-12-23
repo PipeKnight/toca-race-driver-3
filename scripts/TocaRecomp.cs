@@ -20,7 +20,7 @@ using System.Windows.Forms;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.23";
+    internal const string Version = "1.0.24";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -33,8 +33,8 @@ internal static class TocaRecomp
         "--setup-dir PATH     Portable toolchain and build files. Defaults to setup under the data folder.\n" +
         "--road-america PATH  Enable a locally built circuit pack and use its separate memory card.\n" +
         "--dtm-mod PATH       Load local DTM car overlays and use a separate memory card.\n" +
-        "--windowed          Open a window (default).\n" +
-        "--fullscreen        Open fullscreen.\n" +
+        "--windowed          Open a window.\n" +
+        "--fullscreen        Open fullscreen (standalone default).\n" +
         "--original-aspect   Use original 4:3 output.\n" +
         "--wide-camera       Fit the race camera to the window up to 32:9.\n" +
         "--widescreen        Request 16:9 output while preserving its aspect ratio.\n" +
@@ -218,6 +218,13 @@ internal static class TocaRecomp
         }
         if (String.IsNullOrEmpty(disc)) throw new ArgumentException("Provide your disc path with --disc.");
         display = screen.Mode;
+        if (graphicsApi == null && portable && String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PS2_GPU_BACKEND")))
+            graphicsApi = screen.Graphics;
+        if (renderScale == null && portable &&
+            String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PS2_SCALE")) &&
+            String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PS2_AUTO_SCALE")) &&
+            String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PS2_LOW_SPEC_PROFILE")))
+            renderScale = screen.Scale;
         bool wideCamera = screen.Picture == "--wide-camera";
         bool widescreen = screen.Picture == "--widescreen";
         if (portable && display == "--windowed" && (wideCamera || widescreen) && windowSize == null &&
@@ -270,6 +277,8 @@ internal static class TocaRecomp
         }
 
         var startInfo = new ProcessStartInfo(python, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
+        if (portable && screen.EngineBlend && Environment.GetEnvironmentVariable("PS2_TOCA_ENGINE_BLEND") == null)
+            startInfo.EnvironmentVariables["PS2_TOCA_ENGINE_BLEND"] = "1";
         if (windowSize != null) startInfo.EnvironmentVariables["PS2_WINDOW_SIZE"] = windowSize;
         if (presentation != null)
             startInfo.EnvironmentVariables["PS2_TOCA_SDL_PRESENT"] = presentation == "sdl" ? "1" : "0";
@@ -443,7 +452,12 @@ internal sealed class DiscDisplay
     internal string Mode, Picture;
     readonly string file;
     readonly bool fixedMode, fixedPicture;
-    ComboBox modes, pictures;
+    ComboBox modes, pictures, scales, graphics;
+    CheckBox blend;
+    internal bool EngineBlend;
+    internal string Scale, Graphics;
+    static readonly string[] Backends = { null, "dx12", "vulkan" };
+    static readonly string[] Scales = { null, "auto", "low-spec", "low-spec-single", "1", "2", "3", "4", "6", "8" };
     static readonly string[] Modes = { "--fullscreen", "--windowed" };
     static readonly string[] Pictures = { "--wide-camera", "--widescreen", "--original-aspect" };
 
@@ -456,6 +470,21 @@ internal sealed class DiscDisplay
         fixedMode = mode != null || sized;
         fixedPicture = picture != null;
         string[] saved = File.Exists(file) ? File.ReadAllLines(file) : new string[0];
+        // Keep the original two-line format compatible with older launchers.
+        string apiFile = Path.Combine(data, "graphics-api.txt");
+        string blendFile = Path.Combine(data, "engine-blend.txt");
+        EngineBlend = File.Exists(blendFile) && File.ReadAllText(blendFile).Trim() == "1";
+        if (File.Exists(apiFile))
+        {
+            string value = File.ReadAllText(apiFile).Trim();
+            if (Array.IndexOf(Backends, value) > 0) Graphics = value;
+        }
+        string scaleFile = Path.Combine(data, "render-scale.txt");
+        if (File.Exists(scaleFile))
+        {
+            string value = File.ReadAllText(scaleFile).Trim();
+            if (Array.IndexOf(Scales, value) > 0) Scale = value;
+        }
         if (Mode == null)
             Mode = sized ? Modes[1] : saved.Length == 2 && Array.IndexOf(Modes, saved[0]) >= 0 ? saved[0] : Modes[0];
         if (!fixedPicture)
@@ -473,6 +502,18 @@ internal sealed class DiscDisplay
         pictures.SelectedIndex = Array.IndexOf(Pictures, Picture);
         panel.Controls.Add(modes);
         panel.Controls.Add(pictures);
+        scales = new ComboBox { Width = 340, DropDownStyle = ComboBoxStyle.DropDownList };
+        scales.Items.AddRange(new[] { "Render scale: Use game settings", "Auto (2x to 1x if needed)",
+            "Low Spec (1x)", "Low Spec (1x, single thread)", "1x (native)", "2x", "3x",
+            "4x", "6x (very demanding)", "8x (very demanding)" });
+        scales.SelectedIndex = Array.IndexOf(Scales, Scale);
+        panel.Controls.Add(scales);
+        graphics = new ComboBox { Width = 340, DropDownStyle = ComboBoxStyle.DropDownList };
+        graphics.Items.AddRange(new[] { "Graphics API: Automatic", "Graphics API: Direct3D 12", "Graphics API: Vulkan" });
+        graphics.SelectedIndex = Array.IndexOf(Backends, Graphics);
+        panel.Controls.Add(graphics);
+        blend = new CheckBox { Text = "Soften engine cutouts", Checked = EngineBlend, AutoSize = true };
+        panel.Controls.Add(blend);
     }
 
     internal void Accept()
@@ -482,6 +523,12 @@ internal sealed class DiscDisplay
         if (fixedMode || fixedPicture) return;
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         File.WriteAllLines(file, new[] { Mode, Picture });
+        Graphics = Backends[graphics.SelectedIndex];
+        EngineBlend = blend.Checked;
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "engine-blend.txt"), EngineBlend ? "1" : "0");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "graphics-api.txt"), Graphics ?? "");
+        Scale = Scales[scales.SelectedIndex];
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "render-scale.txt"), Scale ?? "");
     }
 
     internal string SelectDisc(string previous, string title, string filter)
