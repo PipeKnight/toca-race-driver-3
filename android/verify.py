@@ -7,7 +7,7 @@ import sys
 import zipfile
 
 
-def verify(apk, abi, flavor):
+def verify(apk, abi, flavor, renderer="", vectors=""):
     lib = f"lib/{abi}/libdriver.so"
     with zipfile.ZipFile(apk) as z:
         expected = {"AndroidManifest.xml", "assets/NOTICE.txt", "classes.dex", "resources.arsc",
@@ -38,6 +38,16 @@ def verify(apk, abi, flavor):
     translated = "register_generated_code" in symbols
     if translated != (flavor == "personal"):
         raise ValueError("Wrong translation mode")
+    if ("ordered_draw" in symbols) != (renderer == "ordered"):
+        raise ValueError("Wrong Vulkan renderer")
+    if vectors:
+        expected = {"RD2": "register_leaf_vu", "RDH": "register_mobile_vu"}[vectors]
+        if not translated or not renderer or abi != "arm64-v8a" or expected not in symbols:
+            raise ValueError("Missing or incompatible offline VU table")
+    # The unmodified runtime exports a weak, empty register_generated_vu hook.
+    elif re.search(r" [Tt] \S*register_(?:mobile|leaf|generated)_vu", symbols):
+        raise ValueError("Unexpected offline VU table")
+    print(f"Renderer: {renderer or 'standard'}, offline VU: {vectors or 'none'}")
     print(f"Verified {abi} {flavor}: {len(loads)} LOAD segments, {len(methods)} JNI entry points")
 
 

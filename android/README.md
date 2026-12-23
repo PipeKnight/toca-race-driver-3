@@ -20,7 +20,8 @@ It reads the ISO in place on every run. CHD, extracted folders and other revisio
    analog LT/RT to Square/Cross while retaining the face buttons. Android Back ends the session.
    The emulated card is `files/card.ps2` inside this app's private storage.
 
-The CI APK interprets the EE and VU programs. Expect slow startup, low speed and audio gaps.
+The hosted ARM64 APK includes the ordered 1x Vulkan renderer and a separate render worker.
+It still interprets EE and VU programs. Expect slow startup, low speed and audio gaps.
 CI checks the pad protocol and package structure. A separate x86-64 build must start on Android 11,
 survive an in-place reinstall, reject an invalid ISO selected through the Android file picker
 and restart before the ARM64 artifact is built. These checks do not measure gameplay,
@@ -48,6 +49,30 @@ Outputs are under `local/android-build/<preview|personal>/<abi>/`. The package I
 `package` in `game.env` plus `.preview` or `.personal`. Keep the local `signing` directory
 private and intact for in-place updates with `adb install -r`. The build removes its temporary
 sources and objects on exit. Removing `local/android-build/cache` only removes downloads.
+
+## Accelerated builds
+
+Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/1217d8e8ce670a583e5d6c1c519431f87859ff0e/android/interactive)
+from the revision pinned in the workflow. With Python 3.11+ and the same toolchain:
+
+```sh
+renderer=../wrc-rally-evolved/android
+bash android/build.sh --renderer "$renderer"                         # hosted preview
+bash android/build.sh --renderer "$renderer" --iso "$HOME/discs/game.iso"  # local EE
+source android/game.env
+bash android/build.sh --renderer "$renderer" --translations "$HOME/toca-android/inputs/$package"
+```
+
+The last command checks the exact private EE and VU inputs listed in the shared sources
+and produces a `personal` build. Unknown vector programs still use the interpreter.
+The renderer uses ReuseFeedback for PAL and TapsTour for NTSC.
+
+The `translated` Actions job runs only on an owner dispatch from `main` with repository
+variable `TOCA_PRIVATE_RUNNER=enabled`. Use an isolated Linux x64 runner labeled `toca-android`
+restricted to this trusted workflow, with the SDK above, local inputs and the existing
+`key.p12` and `password` under `$HOME/toca-android/signing/$package.personal/`.
+The verified APK and checksum stay under `$HOME/toca-android/builds/$package/$GITHUB_SHA/arm64-v8a/`
+on the runner. No disc, game code or signing key is needed on GitHub-hosted machines.
 
 ## Acceptance before release
 

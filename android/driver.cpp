@@ -15,6 +15,13 @@
 #ifdef PERSONAL
 void register_generated_code();
 #endif
+#ifdef OFFLINE_VU
+void register_mobile_vu();
+void register_leaf_vu();
+#endif
+#ifdef ORDERED_RENDERER
+#include "ordered_strip.hpp"
+#endif
 
 namespace {
 namespace gpu = ps2::gs::gpu;
@@ -37,8 +44,8 @@ void readPad(bool racing) {
     ps2::latch_pads_now();
 }
 
-// Only the guest thread touches the swap chain. Hold the window until posting finishes.
-void present() {
+// A single presenter owns the swap chain. Hold the window until posting finishes.
+void present(const ps2::gs::DisplayRegs *regs = nullptr) {
     std::lock_guard lock(guard);
     if (!active || !window) return;
     if (gpu::mode() == gpu::Mode::primary) {
@@ -51,7 +58,8 @@ void present() {
             }
             __android_log_print(ANDROID_LOG_INFO, "Driver", "Attached Vulkan surface");
         }
-        ps2::present_frame();
+        if (regs) ps2::gs::present(*regs);
+        else ps2::present_frame();
         return;
     }
     static std::vector<uint32_t> rgba;
@@ -67,6 +75,15 @@ void present() {
             std::memcpy(static_cast<uint32_t *>(dst.bits) + y * dst.stride, rgba.data() + y * w, w * 4);
     ANativeWindow_unlockAndPost(window);
 }
+
+#ifdef ORDERED_RENDERER
+#include "mobile-fast.hpp"
+#else
+struct Render {
+    void post() { present(); }
+    void finish() {}
+};
+#endif
 
 struct Audio {
     AAudioStream *stream = nullptr;
@@ -170,6 +187,17 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     setenv("PS2_GPU_BACKEND", "vulkan", 1);
     setenv("PS2_GPU_SUBMIT_THREAD", "0", 1);
     setenv("PS2_PRESENT_MODE", "fifo", 1);
+#ifdef ORDERED_RENDERER
+    setenv("PS2_SCALE", "1", 1);
+    setenv("PS2_EARLY_FIFO", "1", 1);
+    setenv("PS2_PILOT_NATIVE32", "1", 1);
+    ordered_strip::mode = !vulkan ? ordered_strip::Control :
+        PAL_DISC ? ordered_strip::ReuseFeedback : ordered_strip::TapsTour;
+#endif
+#ifdef OFFLINE_VU
+    if (PAL_DISC) register_leaf_vu();
+    else register_mobile_vu();
+#endif
 #ifdef PERSONAL
     register_generated_code();
 #else
@@ -192,6 +220,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     if (audio.prime <= 0) return "Cannot open 48 kHz stereo audio. Check the output device and reopen.";
     __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d", BOOT_FILE,
                         gpu::mode() == gpu::Mode::primary, audio.prime > 0);
+    Render render;
     auto next = Clock::now();
     options.on_vblank = [&] {
         while (!active && !stopping) {
@@ -201,7 +230,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
         }
         if (stopping) { ps2::halt("Stopped"); return; }
         readPad(racing);
-        present();
+        render.post();
         if (ps2::frames_run() % 250 == 0)
             __android_log_print(ANDROID_LOG_INFO, "Driver", "Field %llu audio=%llu missed=%llu xruns=%d",
                                 (unsigned long long)ps2::frames_run(), (unsigned long long)audio.frames,
@@ -211,6 +240,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
         std::this_thread::sleep_until(next);
     };
     ps2::run();
+    render.finish();
     options.on_vblank = {};
     gpu::drop_android_surface();
     ps2::flush_memory_card(true);

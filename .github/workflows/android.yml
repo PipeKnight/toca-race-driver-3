@@ -36,8 +36,16 @@ jobs:
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           bash android/smoke.sh
-      - name: Build and verify the ARM64 interpreter APK
-        run: bash android/build.sh
+      - name: Fetch the shared ordered Vulkan sources
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: PipeKnight/wrc-rally-evolved
+          ref: 1217d8e8ce670a583e5d6c1c519431f87859ff0e
+          sparse-checkout: android
+          path: local/android-renderer
+          persist-credentials: false
+      - name: Build and verify ARM64 with the ordered Vulkan worker
+        run: bash android/build.sh --renderer local/android-renderer/android
       - name: Upload the checked preview and checksum
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
@@ -47,3 +55,26 @@ jobs:
             local/android-build/preview/arm64-v8a/*-preview.apk.sha256
           if-no-files-found: error
           retention-days: 7
+
+  translated:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && vars.TOCA_PRIVATE_RUNNER == 'enabled'
+    runs-on: [self-hosted, linux, x64, toca-android]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: PipeKnight/wrc-rally-evolved
+          ref: 1217d8e8ce670a583e5d6c1c519431f87859ff0e
+          sparse-checkout: android
+          path: local/android-renderer
+          persist-credentials: false
+      - name: Link private translations and verify the local APK
+        run: |
+          source android/game.env
+          bash android/build.sh --renderer local/android-renderer/android \
+            --translations "$HOME/toca-android/inputs/$package"

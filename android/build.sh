@@ -7,18 +7,32 @@ cd "$src/.."
 source "$src/game.env"
 abi=arm64-v8a
 flavor=preview
+renderer=
+translations=
 args=()
 while (($#)); do
     case "$1" in
         --emulator) abi=x86_64; shift ;;
+        --renderer) renderer=$(realpath -e "${2:?missing shared Android source directory}"); shift 2 ;;
+        --translations) translations=$(realpath -e "${2:?missing private input directory}"); shift 2 ;;
         --iso)
             if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "Local preparation only." >&2; exit 2; fi
             args=(--iso "$(realpath -e "${2:?missing ISO}")" --boot "$boot" --sha "$elf_sha")
             flavor=personal
             shift 2 ;;
-        *) echo "Usage: bash android/build.sh [--emulator] [--iso FILE]" >&2; exit 2 ;;
+        *) echo "Usage: bash android/build.sh [--emulator] [--renderer DIR] [--iso FILE | --translations DIR]" >&2; exit 2 ;;
     esac
 done
+if [[ -n $translations ]]; then
+    if [[ -z $renderer || $abi != arm64-v8a || $flavor != preview ]]; then
+        echo "Private translations require --renderer and ARM64, without --iso." >&2; exit 2
+    fi
+    if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+        [[ ${RUNNER_ENVIRONMENT:-} == self-hosted && ${GITHUB_EVENT_NAME:-} == workflow_dispatch &&
+           ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_ACTOR:-} == "${GITHUB_REPOSITORY_OWNER:?}" ]] || exit 2
+    fi
+    flavor=personal
+fi
 sdk=${ANDROID_HOME:?Set ANDROID_HOME}
 ndk=${ANDROID_NDK_HOME:-$sdk/ndk/27.2.12479018}
 grep -q '^Pkg.Revision = 27.2.12479018' "$ndk/source.properties"
@@ -29,6 +43,9 @@ host_cxx=${CXX_HOST:-/usr/bin/clang++-18}
 jobs=${JOBS:-4}
 cache=${ANDROID_CACHE:-$PWD/local/android-build/cache}
 out=$PWD/local/android-build/$flavor/$abi
+if [[ -n $translations && ${GITHUB_ACTIONS:-} == true ]]; then
+    out=$HOME/toca-android/builds/$package/$GITHUB_SHA/$abi
+fi
 mkdir -p "$out" "$cache"
 work=$(mktemp -d "$out/work.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -51,7 +68,7 @@ unzip -q "$wgpu" -d "$work/wgpu"
 extra=()
 libs=()
 defines=()
-if [[ $flavor == personal || ${CHECK_PAD:-0} == 1 ]]; then
+if [[ ${#args[@]} -gt 0 || ${CHECK_PAD:-0} == 1 ]]; then
     cmake -G Ninja -S "$engine" -B "$work/host" -DCMAKE_CXX_COMPILER="$host_cxx" -DCMAKE_BUILD_TYPE=Release
 fi
 if [[ ${CHECK_PAD:-0} == 1 ]]; then
@@ -60,7 +77,7 @@ if [[ ${CHECK_PAD:-0} == 1 ]]; then
         "$src/pad_test.cpp" "$work/host/libps2runtime.a" -lpthread -ldl -o "$work/check-pad"
     "$work/check-pad"
 fi
-if [[ $flavor == personal ]]; then
+if [[ ${#args[@]} -gt 0 ]]; then
     ninja -C "$work/host" -j "$jobs" eerecomp
     entries=()
     if [[ $archive == RDH ]]; then entries=(--entries "$engine"/games/*/entries.txt); fi
@@ -76,10 +93,11 @@ cmake -G Ninja -S "$engine" -B "$work/native" \
     -DPS2_WGPU_DIR="$work/wgpu" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -ffp-contract=off" "${extra[@]}"
 ninja -C "$work/native" -j "$jobs" ps2runtime "${libs[@]##*/}"
+if [[ -n $renderer ]]; then source "$renderer/interactive/build.sh"; fi
 "$target-linux-android28-clang++" -std=c++20 -O2 -fPIC -shared -static-libstdc++ \
     -Wl,-z,max-page-size=16384,-z,defs,-s,-soname,libdriver.so \
-    -I"$engine/runtime/include" -I"$engine/runtime/src" -DPS2_GPU \
-    "-DBOOT_FILE=\"$boot\"" "-DARCHIVE_NAME=\"$archive\"" "-DPAL_DISC=$pal" "${defines[@]}" \
+    "${defines[@]}" -I"$engine/runtime/include" -I"$engine/runtime/src" -DPS2_GPU \
+    "-DBOOT_FILE=\"$boot\"" "-DARCHIVE_NAME=\"$archive\"" "-DPAL_DISC=$pal" \
     "$src/driver.cpp" "${libs[@]}" "$work/native/libps2runtime.a" \
     "$work/wgpu/lib/libwgpu_native.a" -laaudio -landroid -llog -ldl -o "$work/libdriver.so"
 source "$src/package.sh"

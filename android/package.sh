@@ -2,8 +2,14 @@
 package=$package.$flavor
 mode=Interpreter
 if [[ $flavor == personal ]]; then mode="Local EE translation"; fi
+if [[ -n ${translations:-} ]]; then mode="Offline EE + VU"; fi
+if [[ -n ${renderer:-} ]]; then mode="$mode · Ordered Vulkan"; fi
 keydir=$out/signing
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then keydir=$work/signing; fi
+if [[ ${GITHUB_ACTIONS:-} == true && -n ${translations:-} ]]; then
+    keydir=$HOME/toca-android/signing/$package
+    test -s "$keydir/key.p12" && test -s "$keydir/password" || { echo "Missing runner signing key" >&2; exit 1; }
+fi
 if mkdir "$keydir" 2>/dev/null; then
     openssl rand -hex 32 > "$keydir/password"
     keytool -genkeypair -keystore "$keydir/key.p12" -storetype PKCS12 \
@@ -66,7 +72,7 @@ grep -Fx "sdkVersion:'28'" badging.txt
 grep -Fx "targetSdkVersion:'35'" badging.txt
 grep -Fx "native-code: '$abi'" badging.txt
 if grep -E '^uses-permission|^application-debuggable|^instrumentation' badging.txt; then exit 1; fi
-python3 -B "$src/verify.py" "$apk" "$abi" "$flavor"
+python3 -B "$src/verify.py" "$apk" "$abi" "$flavor" "${renderer:+ordered}" "${translations:+$archive}"
 sha256sum "$apk" > "$apk.sha256"
 mv "$apk" "$apk.sha256" "$out/"
 cd "$out"
