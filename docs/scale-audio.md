@@ -190,3 +190,27 @@ trimming 100 ms at both ends, no 10 ms block in either stereo output
 had a peak below 128. The device played 56.61 s in 57.83 s. Sound
 stretching varied with load even though the bank stayed active.
 Check the affected car and camera on PAL before inferring a cause.
+
+## Separating key changes from a muted engine bank
+
+For the same NTSC Clio checkpoint set `PS2_VOICE_TRACE=1` and
+`PS2_VOICE_BUS=0:0-11` in the runner. Compare 1,250 fields of Cross
+against the same input with ten fields of Triangle at 7570 and 8120.
+Run `python scripts/Check-VoiceTrace.py runner.log --max-quiet-ms 100`.
+The camera test is expected to flag two transitions. The fixed camera
+control should pass.
+
+Each optional `[bus-state]` line contains the window, group and three
+sample counts. They show whether any voice was active, had a nonzero
+volume register or had a nonzero pitch at the start of each 32-sample
+batch. The estimates have 0.67 ms resolution. A sweep can have a nonzero
+register while its effective gain is zero. Different voices can satisfy
+each condition. Use the stereo bus for actual silence and the register
+counts to investigate its cause. The command also accepts older logs.
+
+The first switch produced a 107.31 ms quiet interval including about
+31 ms without active voices and 75 ms with zero volume registers.
+The second produced 141.31 ms. A separate probe confirmed decoded
+sample data and active envelopes before the new volumes rose. The
+fixed-camera control peaked at 1.04 ms of quiet. Check sustained loss
+separately. Changing master gain cannot recover a muted voice.
