@@ -1,5 +1,13 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Changes in v1.0.25
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.25)
+
+Game preparation now includes the finish handler on matching PAL and US builds. In a PAL tutorial test this avoided a 35.7-second compilation pause when entering the pit scene.
+
+The optional **Soften engine cutouts** setting follows the live engine layers through longer volume drops and short pitch holds. It stays off by default because it can also soften an intentional fade. It cannot restore stopped playback. [Tests and limits](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.25/docs/scale-audio.md)
+
 ## Changes in v1.0.24
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.24)
