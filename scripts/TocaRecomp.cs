@@ -512,7 +512,7 @@ internal sealed class DiscDisplay
         graphics.Items.AddRange(new[] { "Graphics API: Automatic", "Graphics API: Direct3D 12", "Graphics API: Vulkan" });
         graphics.SelectedIndex = Array.IndexOf(Backends, Graphics);
         panel.Controls.Add(graphics);
-        blend = new CheckBox { Text = "Soften brief engine cutouts", Checked = EngineBlend, AutoSize = true };
+        blend = new CheckBox { Text = "Soften engine cutouts", Checked = EngineBlend, AutoSize = true };
         panel.Controls.Add(blend);
     }
 
