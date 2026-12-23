@@ -238,3 +238,18 @@ separately. Changing master gain cannot recover a muted voice.
 Run `python scripts/check_engine_pitch.py path/to/runtime/src/iop/spu2.cpp --cxx clang++` after applying the backend patches. This checks the actual mixer gate with synthetic voices. No disc is needed.
 
 Use the Oschersleben tutorial with the option enabled. In a private test harness, mute the first twelve voices on core 0 from seconds 5 to 21, without stopping playback or pitch updates. Compare the same input with the option disabled. During the measured 25 seconds at 4× the earlier mix dropped out at 12.743 s while the auxiliary pitch was still moving. The revised mix contributed through 21.002 s. Repeat without injection to check the normal mix. This exercises the recovery path. The original cause of a sustained mute in normal play remains unconfirmed.
+
+### First finish on PAL
+
+The Windows and Unix preparation scripts now seed the indirect finish handler
+on known PAL and US executable layouts. Other layouts keep runtime discovery.
+The check is local to this optimization. It does not restrict accepted discs.
+
+Compare the same Oschersleben rolling start through the pit cutscene with an
+empty live EE cache and the same prepared VU programs. Check that the runner
+does not stop to translate 0x00240228. On the PAL 1.01 test at 2× on Windows,
+the affected interval fell from 35.72 seconds to 19.8 ms. The second run
+played 123.6 seconds of game sound without an underrun. The engine channels
+went quiet during the scene change. The optional mix changed sound only
+between 109.556 and 109.902 seconds. A gap in all device audio and an individual
+engine channel losing volume are separate failure modes.
