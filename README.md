@@ -1,5 +1,7 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+[Android ARM64 development builds](android/README.md) target SLUS-21182 v1.02. Android race and audio acceptance is still open.
+
 ## Changes in v1.0.22
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.22)

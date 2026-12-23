@@ -1,0 +1,202 @@
+#include "pad.hpp"
+#include "ps2/disc.hpp"
+#include "gs/gpu/gpu.hpp"
+#include <aaudio/AAudio.h>
+#include <android/log.h>
+#include <android/native_window_jni.h>
+#include <jni.h>
+#include <unistd.h>
+#include <atomic>
+#include <chrono>
+#include <cstring>
+#include <mutex>
+#include <thread>
+
+#ifdef PERSONAL
+void register_generated_code();
+#endif
+
+namespace {
+namespace gpu = ps2::gs::gpu;
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+std::mutex guard;
+ANativeWindow *window = nullptr;
+bool changed = true;
+std::atomic<bool> active{false}, stopping{false};
+mobile::Pad pad;
+uint16_t pending = 0;
+
+// Only the guest thread touches the swap chain. Hold the window until posting finishes.
+void present(bool racing) {
+    std::lock_guard lock(guard);
+    if (!active || !window) return;
+    auto sample = pad;
+    sample.buttons |= pending;
+    pending = 0;
+    sample.publish(racing);
+    if (gpu::mode() == gpu::Mode::primary) {
+        if (changed) {
+            gpu::drop_android_surface();
+            changed = false;
+            if (!gpu::attach_surface({gpu::SurfaceTarget::Android, nullptr, 0, window, nullptr, 640, 480})) {
+                ps2::halt("Cannot attach Vulkan. Reopen with software graphics.");
+                return;
+            }
+        }
+        ps2::present_frame();
+        return;
+    }
+    static std::vector<uint32_t> rgba;
+    uint32_t w = 0, h = 0;
+    if (!ps2::display_frame(rgba, w, h) || !w || !h || w > 4096 || h > 4096 || rgba.size() < w * h) return;
+    if (ANativeWindow_getWidth(window) != int(w) || ANativeWindow_getHeight(window) != int(h) ||
+        ANativeWindow_getFormat(window) != WINDOW_FORMAT_RGBX_8888)
+        if (ANativeWindow_setBuffersGeometry(window, w, h, WINDOW_FORMAT_RGBX_8888)) return;
+    ANativeWindow_Buffer dst{};
+    if (ANativeWindow_lock(window, &dst, nullptr)) return;
+    if (dst.format == WINDOW_FORMAT_RGBX_8888 && dst.width >= int(w) && dst.height >= int(h))
+        for (unsigned y = 0; y < h; ++y)
+            std::memcpy(static_cast<uint32_t *>(dst.bits) + y * dst.stride, rgba.data() + y * w, w * 4);
+    ANativeWindow_unlockAndPost(window);
+}
+
+struct Audio {
+    AAudioStream *stream = nullptr;
+    Audio() {
+        AAudioStreamBuilder *builder = nullptr;
+        if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return;
+        AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+        AAudioStreamBuilder_setChannelCount(builder, 2);
+        AAudioStreamBuilder_setSampleRate(builder, 48000);
+        auto result = AAudioStreamBuilder_openStream(builder, &stream);
+        AAudioStreamBuilder_delete(builder);
+        if (result != AAUDIO_OK || AAudioStream_requestStart(stream) != AAUDIO_OK) return;
+        ps2::set_audio_sink([this](const int16_t *pcm, size_t count) {
+            while (count && active && !stopping) {
+                auto n = AAudioStream_write(stream, pcm, count, 20000000);
+                if (n <= 0) break;
+                count -= n;
+                pcm += 2 * n;
+            }
+        });
+    }
+    ~Audio() {
+        ps2::set_audio_sink({});
+        if (stream) AAudioStream_close(stream);
+    }
+};
+
+std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, bool vulkan, bool racing) {
+    auto size = lseek(fd, 0, SEEK_END);
+    if (size <= 0) return "Choose a seekable ISO in local storage.";
+    std::string path, why;
+    std::vector<uint8_t> elf;
+    if (!ps2::disc::open("local.iso", size, [fd](uint64_t off, void *out, size_t n) {
+        size_t done = 0;
+        while (done < n) {
+            auto got = pread(fd, static_cast<char *>(out) + done, n - done, off + done);
+            if (got < 0 && errno == EINTR) continue;
+            if (got <= 0) break;
+            done += got;
+        }
+        return done;
+    }) || !ps2::disc::read_boot_elf(path, elf, why)) return "Cannot read the PS2 boot program.";
+    auto file = path.substr(path.find_last_of("\\/:") + 1);
+    file.resize(file.find(';') == std::string::npos ? file.size() : file.find(';'));
+    auto index = ps2::disc::find(ARCHIVE_NAME ".DIR");
+    auto data = ps2::disc::find(ARCHIVE_NAME "_0.HUG");
+    if (file != BOOT_FILE || !index || !index->size || !data || !data->size)
+        return "Choose the " BOOT_FILE " disc with the " ARCHIVE_NAME " archives.";
+    auto check = env->GetStaticMethodID(activity, "matches", "(Ljava/nio/ByteBuffer;)Z");
+    auto program = env->NewDirectByteBuffer(elf.data(), elf.size());
+    if (!check || !program || !env->CallStaticBooleanMethod(activity, check, program))
+        return "Unsupported boot executable. Use revision 1.02.";
+    env->DeleteLocalRef(program);
+    setenv("PS2_CARD_TIMING", "1", 1);
+    setenv("PS2_EE_LIVE", "0", 1);
+    setenv("PS2_VU_LIVE", "0", 1);
+    setenv("PS2_TOCA_EFU_TIMING", "1", 1);
+    setenv("PS2_GS", vulkan ? "gpu" : "software", 1);
+    setenv("PS2_GPU_BACKEND", "vulkan", 1);
+    setenv("PS2_GPU_SUBMIT_THREAD", "0", 1);
+    setenv("PS2_PRESENT_MODE", "fifo", 1);
+#ifdef PERSONAL
+    register_generated_code();
+#else
+    setenv("PS2_INTERP_RANGE", "all", 1);
+#endif
+    ps2::read_switches();
+    auto &options = ps2::g_options;
+    options.disc_path = "local.iso";
+    options.disc_program = true;
+    options.program_path = file;
+    options.language = 1;
+    options.pal = PAL_DISC;
+    options.rate_forced = true;
+    options.memcard_path = card;
+    uint32_t entry;
+    if (!ps2::load_elf(elf, entry)) return "Cannot load the boot program.";
+    ps2::boot(entry, {path});
+    ps2::set_pad_connected(0, true);
+    Audio audio;
+    __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d", BOOT_FILE,
+                        gpu::mode() == gpu::Mode::primary, audio.stream != nullptr);
+    auto next = Clock::now();
+    options.on_vblank = [&] {
+        while (!active && !stopping) {
+            std::this_thread::sleep_for(20ms);
+            next = Clock::now();
+        }
+        if (stopping) { ps2::halt("Stopped"); return; }
+        present(racing);
+        if (ps2::frames_run() % 250 == 0)
+            __android_log_print(ANDROID_LOG_INFO, "Driver", "Field %llu", (unsigned long long)ps2::frames_run());
+        next += std::chrono::nanoseconds(1000000000 / (PAL_DISC ? 50 : 60));
+        if (next < Clock::now() - 100ms) next = Clock::now();
+        std::this_thread::sleep_until(next);
+    };
+    ps2::run();
+    options.on_vblank = {};
+    gpu::drop_android_surface();
+    ps2::flush_memory_card(true);
+    return ps2::halt_reason();
+}
+}
+
+#define JNI(type) extern "C" JNIEXPORT type JNICALL
+JNI(jstring) Java_org_pipeknight_mobile_Driver_boot(JNIEnv *env, jclass cls, jint fd, jstring card,
+                                                   jboolean vulkan, jboolean racing) {
+    auto chars = env->GetStringUTFChars(card, nullptr);
+    if (!chars) return nullptr;
+    std::string save(chars);
+    env->ReleaseStringUTFChars(card, chars);
+    try {
+        auto reason = play(env, cls, fd, save, vulkan, racing);
+        if (env->ExceptionCheck()) return nullptr;
+        return env->NewStringUTF(reason.empty() ? "Session ended." : reason.c_str());
+    } catch (const std::exception &) {
+        return env->NewStringUTF("Cannot start this session.");
+    }
+}
+JNI(void) Java_org_pipeknight_mobile_Driver_screen(JNIEnv *env, jclass, jobject target) {
+    std::lock_guard lock(guard);
+    if (window) ANativeWindow_release(window);
+    window = target ? ANativeWindow_fromSurface(env, target) : nullptr;
+    changed = true;
+}
+JNI(void) Java_org_pipeknight_mobile_Driver_state(JNIEnv *, jclass, jint mode) {
+    if (mode == 2) stopping = true;
+    active = mode == 1;
+    if (!active) {
+        std::lock_guard lock(guard);
+        pad = {};
+        pending = 0;
+    }
+}
+JNI(void) Java_org_pipeknight_mobile_Driver_input(JNIEnv *, jclass, jint keys, jint steer, jint l, jint r,
+                                                  jint brake, jint gas) {
+    std::lock_guard lock(guard);
+    pending |= keys & ~pad.buttons;
+    pad = {uint16_t(keys), uint8_t(steer), uint8_t(l), uint8_t(r), uint8_t(brake), uint8_t(gas)};
+}

@@ -1,0 +1,57 @@
+# Android development builds
+
+The [Android preview workflow](../.github/workflows/android.yml) produces a signed ARM64 test APK
+and its SHA-256 checksum. It runs on pull requests, relevant changes on `main` and manual dispatch.
+The artifact expires after seven days. The job has read-only repository access and no release step.
+
+## Test on a device
+
+Use Android 9 or later and the original, uncompressed ISO in local storage. The exact boot file
+and SHA-256 are in [game.env](game.env). The app checks the boot executable and archive names.
+It reads the ISO in place on every run. CHD, extracted folders and other revisions are not supported here.
+
+1. Extract the `android-arm64-preview` artifact, run `sha256sum -c *.apk.sha256` in its folder,
+   then install the APK. Each CI run uses a temporary test certificate. Use a disposable device
+   profile: changing certificates requires uninstalling the previous preview, which deletes its data.
+2. Choose **Vulkan** or uncheck it for software rendering. Select **Choose ISO**. Alternatively,
+   place `Disc.iso` in the app's external files directory and use **Play installed disc**.
+3. Use the top row for menus. Drag horizontally on the left to steer. Slide up on the right
+   to brake or accelerate. A controller defaults to classic L2/R2. **Racing triggers** sends
+   analog LT/RT to Square/Cross while retaining the face buttons. Android Back ends the session.
+   The emulated card is `files/card.ps2` inside this app's private storage.
+
+The CI APK interprets the EE and VU programs. Expect slow startup, low speed and audio gaps.
+The CI checks exercise the pad protocol and package structure. They do not measure gameplay,
+save reload, controller response in a race or continuous audio.
+
+## Local preparation
+
+Use Ubuntu 24.04 x64 with clang-18, CMake, Ninja, Git, Python 3, curl, unzip, OpenSSL and JDK 17.
+Set `ANDROID_HOME` to an Android SDK with command-line tools. In WSL, copy sources, dependencies
+and your ISO to a private workspace under `$HOME` first. From the repository root:
+
+```sh
+sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+CHECK_PAD=1 bash android/build.sh
+bash android/build.sh --iso "$HOME/discs/game.iso"
+```
+
+The second command builds a separate `personal` APK with offline EE translation. Unknown EE
+entries and vector programs use the interpreter. No private captures or compiler on the phone
+are required. Keep this APK local. Use `--emulator` for an x86-64 development build.
+`JOBS` limits the parallel compiler count (default 4).
+
+Outputs are under `local/android-build/<preview|personal>/<abi>/`. The package ID is the
+`package` in `game.env` plus `.preview` or `.personal`. Keep the local `signing` directory
+private and intact for in-place updates with `adb install -r`. The build removes its temporary
+sources and objects on exit. Removing `local/android-build/cache` only removes downloads.
+
+## Acceptance before release
+
+- [ ] Check the packaged entry point, wrong-disc handling, restart, save reload and signed update.
+- [ ] Test steering, partial brake and throttle with both controller layouts on ARM64.
+- [ ] Pass three consecutive audible one-minute races before testing the long grid.
+- [ ] Pass three cold and three warm 20-minute races at 99.9–100.1% overall speed,
+      99–101% each minute, at most 0.1% clock drift, with no audio underruns, audible gaps
+      or unexplained pauses over 100 ms. Keep evidence for the exact APK tested.
