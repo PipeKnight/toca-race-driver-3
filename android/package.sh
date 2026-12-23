@@ -55,7 +55,7 @@ PY
 zipalign -P 16 -f 4 base.apk aligned.apk
 apk="$name-Android-$abi-$flavor.apk"
 apksigner sign --ks "$keydir/key.p12" --ks-pass "file:$keydir/password" \
-    --v4-signing-enabled false --out "$apk" aligned.apk
+    --v1-signing-enabled false --v4-signing-enabled false --out "$apk" aligned.apk
 apksigner verify --verbose --print-certs "$apk" | tee signature.txt
 grep -Eq '^Verified using v3 scheme .*: true' signature.txt
 zipalign -P 16 -c 4 "$apk"
