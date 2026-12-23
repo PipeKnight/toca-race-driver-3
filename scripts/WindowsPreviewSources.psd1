@@ -111,6 +111,7 @@
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzz-vif-linear.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzz-bus-state.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzz-reduce-aa.patch'
+        'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzz-engine-blend.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

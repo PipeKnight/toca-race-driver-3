@@ -1,5 +1,11 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Unreleased
+
+The standalone Windows disc picker saves render scale and graphics API. It also offers **Soften brief engine cutouts**, off by default. This fades in a live engine loop briefly when TOCA mutes the engine channels together. It was tested in a Clio collision. It cannot restore stopped voices, correct prolonged sound loss or prevent sound stretching when the race runs slowly. See [sound checks](docs/scale-audio.md) for limitations. Other launch methods can opt in with `PS2_TOCA_ENGINE_BLEND=1`.
+
+When Vulkan is selected at 1× or 2× and the last session had a display stall of at least one second, the Windows launcher can retry with an accelerated SDL window copy. Explicit presentation settings take priority.
+
 ## Changes in v1.0.23
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.23)

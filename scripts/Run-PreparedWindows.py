@@ -305,6 +305,33 @@ def has_present_stall(stream):
     return False
 
 
+def stalled_vulkan_copy(logs, env):
+    """Retry the final copy for a stalled Vulkan session, keeping Vulkan rendering."""
+    if (not logs or env.get("PS2_GPU_BACKEND", "").lower() != "vulkan"
+            or env.get("PS2_SCALE", "1") not in ("1", "2")
+            or env.get("PS2_LOW_SPEC_PROFILE") or env.get("PS2_ONE_THREAD") == "1"
+            or any(key in env for key in ("PS2_TOCA_SDL_PRESENT", "PS2_SDL_RENDERER",
+                                         "SDL_RENDER_DRIVER", "PS2_TOCA_RETRY_VULKAN"))):
+        return False
+    try:
+        # A successful SDL session ends the retry. Never hunt older logs.
+        with max(logs, key=lambda p: p.name).open("rb") as stream:
+            header = stream.read(65536).splitlines()
+            return (b"[gpu] graphics API: Vulkan (asked for by PS2_GPU_BACKEND)" in header
+                    and b"[window] presenting through WebGPU" in header
+                    and has_present_stall(stream))
+    except OSError:
+        return False
+
+
+def retry_vulkan_copy(logs, env):
+    if not stalled_vulkan_copy(logs, env):
+        return False
+    env.update(PS2_SDL_RENDERER="1", SDL_RENDER_DRIVER="direct3d11")
+    print("Previous Vulkan display stall. Keeping Vulkan with an SDL window copy for this session.", flush=True)
+    return True
+
+
 def display_recovery(logs, env):
     """Choose one automatic retry after a long stall presenting a picture."""
     if (not logs or env.get("PS2_GPU_BACKEND") or "PS2_TOCA_RETRY_VULKAN" in env
@@ -331,6 +358,8 @@ def display_recovery(logs, env):
 
 
 def configure_display(logs, env):
+    if retry_vulkan_copy(logs, env):
+        return "sdl"
     mode = display_recovery(logs, env)
     if mode:
         env["PS2_TOCA_RETRY_VULKAN"] = "1"

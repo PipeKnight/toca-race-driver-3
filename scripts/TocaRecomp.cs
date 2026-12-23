@@ -277,6 +277,8 @@ internal static class TocaRecomp
         }
 
         var startInfo = new ProcessStartInfo(python, string.Join(" ", command.ConvertAll(Quote))) { UseShellExecute = false };
+        if (portable && screen.EngineBlend && Environment.GetEnvironmentVariable("PS2_TOCA_ENGINE_BLEND") == null)
+            startInfo.EnvironmentVariables["PS2_TOCA_ENGINE_BLEND"] = "1";
         if (windowSize != null) startInfo.EnvironmentVariables["PS2_WINDOW_SIZE"] = windowSize;
         if (presentation != null)
             startInfo.EnvironmentVariables["PS2_TOCA_SDL_PRESENT"] = presentation == "sdl" ? "1" : "0";
@@ -451,6 +453,8 @@ internal sealed class DiscDisplay
     readonly string file;
     readonly bool fixedMode, fixedPicture;
     ComboBox modes, pictures, scales, graphics;
+    CheckBox blend;
+    internal bool EngineBlend;
     internal string Scale, Graphics;
     static readonly string[] Backends = { null, "dx12", "vulkan" };
     static readonly string[] Scales = { null, "auto", "low-spec", "low-spec-single", "1", "2", "3", "4", "6", "8" };
@@ -468,6 +472,8 @@ internal sealed class DiscDisplay
         string[] saved = File.Exists(file) ? File.ReadAllLines(file) : new string[0];
         // Keep the original two-line format compatible with older launchers.
         string apiFile = Path.Combine(data, "graphics-api.txt");
+        string blendFile = Path.Combine(data, "engine-blend.txt");
+        EngineBlend = File.Exists(blendFile) && File.ReadAllText(blendFile).Trim() == "1";
         if (File.Exists(apiFile))
         {
             string value = File.ReadAllText(apiFile).Trim();
@@ -506,6 +512,8 @@ internal sealed class DiscDisplay
         graphics.Items.AddRange(new[] { "Graphics API: Automatic", "Graphics API: Direct3D 12", "Graphics API: Vulkan" });
         graphics.SelectedIndex = Array.IndexOf(Backends, Graphics);
         panel.Controls.Add(graphics);
+        blend = new CheckBox { Text = "Soften brief engine cutouts", Checked = EngineBlend, AutoSize = true };
+        panel.Controls.Add(blend);
     }
 
     internal void Accept()
@@ -516,6 +524,8 @@ internal sealed class DiscDisplay
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         File.WriteAllLines(file, new[] { Mode, Picture });
         Graphics = Backends[graphics.SelectedIndex];
+        EngineBlend = blend.Checked;
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "engine-blend.txt"), EngineBlend ? "1" : "0");
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "graphics-api.txt"), Graphics ?? "");
         Scale = Scales[scales.SelectedIndex];
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "render-scale.txt"), Scale ?? "");

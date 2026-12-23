@@ -1,5 +1,13 @@
 # Manual resolution changes and sound
 
+## Optional host mix for brief engine cutouts
+
+The Clio can briefly set all twelve monitored engine volumes to zero while pitched loops keep advancing. In a rear impact on the NTSC disc, volume writes at 20.7407 and 20.8905 seconds after checkpoint restore bracketed the mute. The dry group fell below 128 for 191.104 ms. The output device continued playing other effects. Coasting instead of reversing avoided contact and reduced the longest quiet interval to 1.042 ms.
+
+Enable **Soften brief engine cutouts** in the standalone Windows picker, or use `PS2_TOCA_ENGINE_BLEND=1`. The host watches for two pitch-matched quartets and another pair. After 12 ms of group silence it can mix a quiet, currently running loop through the master gain with an 8 ms ramp. The contribution times out even during an intentional mute. Reset, voice re-key, changed sample source and disabled dry routing cancel the blend. The guest registers, capture rings, reverb and dry bus trace stay unchanged. A failure from Check-VoiceTrace.py remains a failure.
+
+Compare the same checkpoint with the option off and on. Dump chip.wav and align samples by index. The test case changed the output only during a 144 ms interval after impact. A separate 3,450-field fixed-camera drive and the no-contact control both produced identical PCM with either setting. Leave it off for strict guest audio. PAL, camera transitions and longer engine losses need separate checks.
+
 The Windows PAL report changed from 4× to 2×, then 1× and back to 2×. The runner logged several seconds of shader work and five audio starvation events. At fixed resolution there were also long sections below 50 Hz. Those sections need separate CPU and graphics timing.
 
 The fixed-scale renderer now prepares 1×, 2× and 4× pipelines at startup and retains programs across manual switches. This trades startup time for shorter interruptions. A prepared native return takes precedence. The renderer still reserves the destination buffers before switching. Auto Scale, benchmarking, custom shaders and the hardware path skip the additional preparation. Low Spec skips the extra startup work. Use PS2_PREWARM_STANDARD=0 to skip the additional preparation on a fixed scale. A previously unseen 3× program may still compile on first use.
