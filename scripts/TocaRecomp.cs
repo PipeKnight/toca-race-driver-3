@@ -218,6 +218,11 @@ internal static class TocaRecomp
         }
         if (String.IsNullOrEmpty(disc)) throw new ArgumentException("Provide your disc path with --disc.");
         display = screen.Mode;
+        if (renderScale == null && portable &&
+            String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PS2_SCALE")) &&
+            String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PS2_AUTO_SCALE")) &&
+            String.IsNullOrEmpty(Environment.GetEnvironmentVariable("PS2_LOW_SPEC_PROFILE")))
+            renderScale = screen.Scale;
         bool wideCamera = screen.Picture == "--wide-camera";
         bool widescreen = screen.Picture == "--widescreen";
         if (portable && display == "--windowed" && (wideCamera || widescreen) && windowSize == null &&
@@ -443,7 +448,9 @@ internal sealed class DiscDisplay
     internal string Mode, Picture;
     readonly string file;
     readonly bool fixedMode, fixedPicture;
-    ComboBox modes, pictures;
+    ComboBox modes, pictures, scales;
+    internal string Scale;
+    static readonly string[] Scales = { null, "auto", "low-spec", "low-spec-single", "1", "2", "3", "4", "6", "8" };
     static readonly string[] Modes = { "--fullscreen", "--windowed" };
     static readonly string[] Pictures = { "--wide-camera", "--widescreen", "--original-aspect" };
 
@@ -456,6 +463,13 @@ internal sealed class DiscDisplay
         fixedMode = mode != null || sized;
         fixedPicture = picture != null;
         string[] saved = File.Exists(file) ? File.ReadAllLines(file) : new string[0];
+        // Keep the original two-line format compatible with older launchers.
+        string scaleFile = Path.Combine(data, "render-scale.txt");
+        if (File.Exists(scaleFile))
+        {
+            string value = File.ReadAllText(scaleFile).Trim();
+            if (Array.IndexOf(Scales, value) > 0) Scale = value;
+        }
         if (Mode == null)
             Mode = sized ? Modes[1] : saved.Length == 2 && Array.IndexOf(Modes, saved[0]) >= 0 ? saved[0] : Modes[0];
         if (!fixedPicture)
@@ -473,6 +487,12 @@ internal sealed class DiscDisplay
         pictures.SelectedIndex = Array.IndexOf(Pictures, Picture);
         panel.Controls.Add(modes);
         panel.Controls.Add(pictures);
+        scales = new ComboBox { Width = 340, DropDownStyle = ComboBoxStyle.DropDownList };
+        scales.Items.AddRange(new[] { "Render scale: Use game settings", "Auto (2x to 1x if needed)",
+            "Low Spec (1x)", "Low Spec (1x, single thread)", "1x (native)", "2x", "3x",
+            "4x", "6x (very demanding)", "8x (very demanding)" });
+        scales.SelectedIndex = Array.IndexOf(Scales, Scale);
+        panel.Controls.Add(scales);
     }
 
     internal void Accept()
@@ -482,6 +502,8 @@ internal sealed class DiscDisplay
         if (fixedMode || fixedPicture) return;
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         File.WriteAllLines(file, new[] { Mode, Picture });
+        Scale = Scales[scales.SelectedIndex];
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "render-scale.txt"), Scale ?? "");
     }
 
     internal string SelectDisc(string previous, string title, string filter)
