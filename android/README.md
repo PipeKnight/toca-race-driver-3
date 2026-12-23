@@ -51,6 +51,11 @@ sources and objects on exit. Removing `local/android-build/cache` only removes d
 
 ## Acceptance before release
 
+The project owner allows an Android release APK to contain compiled translations of the
+game's code. Players still provide their disc. Keep the original ELF, generated sources,
+disc content and signing keys out of the package. Test the exact translated release builds
+of **both** games before publishing either one. CI previews exercise the interpreter only.
+
 - [ ] Check the packaged entry point, wrong-disc handling, restart, save reload and signed update.
 - [ ] Test steering, partial brake and throttle with both controller layouts on ARM64.
 - [ ] Pass three consecutive audible one-minute races before testing the long grid.
