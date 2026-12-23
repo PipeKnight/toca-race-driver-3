@@ -24,12 +24,19 @@ jobs:
           persist-credentials: false
       - name: Install Android 35 and NDK r27c
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'emulator' 'platform-tools' 'system-images;android-30;default;x86_64'
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
-      - name: Check both pad layouts and build the ARM64 interpreter APK
+      - name: Check both pad layouts and build the emulator preview
         env:
           CHECK_PAD: '1'
+        run: bash android/build.sh --emulator
+      - name: Test startup, invalid disc handling and reinstall on Android 11
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          bash android/smoke.sh
+      - name: Build and verify the ARM64 interpreter APK
         run: bash android/build.sh
       - name: Upload the checked preview and checksum
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

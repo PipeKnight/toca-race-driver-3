@@ -152,7 +152,6 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         CheckBox b = new CheckBox(this);
         b.setText(text);
         b.setChecked(checked);
-        menu.addView(b);
         return b;
     }
     protected void onCreate(Bundle saved) {

@@ -21,7 +21,9 @@ It reads the ISO in place on every run. CHD, extracted folders and other revisio
    The emulated card is `files/card.ps2` inside this app's private storage.
 
 The CI APK interprets the EE and VU programs. Expect slow startup, low speed and audio gaps.
-The CI checks exercise the pad protocol and package structure. They do not measure gameplay,
+CI checks the pad protocol and package structure. A separate x86-64 build must start on Android 11,
+survive an in-place reinstall and reject an invalid ISO before the ARM64 artifact is built.
+These checks do not measure gameplay,
 save reload, controller response in a race or continuous audio.
 
 ## Local preparation
@@ -37,7 +39,7 @@ CHECK_PAD=1 bash android/build.sh
 bash android/build.sh --iso "$HOME/discs/game.iso"
 ```
 
-The second command builds a separate `personal` APK with offline EE translation. Unknown EE
+The `--iso` command builds a separate `personal` APK with offline EE translation. Unknown EE
 entries and vector programs use the interpreter. No private captures or compiler on the phone
 are required. Keep this APK local. Use `--emulator` for an x86-64 development build.
 `JOBS` limits the parallel compiler count (default 4).
