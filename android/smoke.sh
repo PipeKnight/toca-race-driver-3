@@ -21,6 +21,7 @@ cleanup() {
             sed 's/></>\n</g' "$ANDROID_AVD_HOME/ui.xml" | grep -E 'text="[^"]+|content-desc="[^"]+' || true
         fi
         timeout 10 adb logcat -d -b crash | tail -50 || true
+        timeout 10 adb logcat -d -s PickerActionHandler PickActivity Driver AndroidRuntime | tail -35 || true
     fi
     kill "$pid" 2>/dev/null || true
     wait "$pid" || true
@@ -41,6 +42,14 @@ snapshot() {
     adb shell uiautomator dump /data/local/tmp/driver.xml
     adb exec-out cat /data/local/tmp/driver.xml > "$ANDROID_AVD_HOME/ui.xml"
 }
+await_ui() {
+    # DocumentsUI returns asynchronously and rotates back to landscape.
+    for attempt in {1..6}; do
+        if snapshot && grep -Fiq "$1" "$ANDROID_AVD_HOME/ui.xml"; then return; fi
+    done
+    echo "Missing UI: $1" >&2
+    return 1
+}
 tap() {
     local x y
     read -r x y < <(python3 - "$ANDROID_AVD_HOME/ui.xml" "$1" <<'PY'
@@ -52,20 +61,12 @@ print((x+right)//2, (y+bottom)//2)
 PY
 )
     adb shell input tap "$x" "$y"
-    if [[ $1 == Close ]]; then return; fi
-    # DocumentsUI returns the result asynchronously and rotates back to landscape.
-    # Only tap once; allow time for the destination window to become accessible.
-    for attempt in {1..6}; do
-        if snapshot && grep -Fiq "$2" "$ANDROID_AVD_HOME/ui.xml"; then return; fi
-    done
-    echo "Expected $2 after tapping $1" >&2
-    return 1
+    if (($# == 2)); then await_ui "$2"; fi
 }
 launch() {
     adb shell am start -W -n "$activity"
-    snapshot
+    await_ui 'Choose ISO'
     grep -Fq "$boot" "$ANDROID_AVD_HOME/ui.xml"
-    grep -Fiq 'Choose ISO' "$ANDROID_AVD_HOME/ui.xml"
     adb shell pidof "$app"
 }
 adb install "$apk"
@@ -80,14 +81,28 @@ echo "Not a DVD" > "$ANDROID_AVD_HOME/invalid.iso"
 adb push "$ANDROID_AVD_HOME/invalid.iso" /sdcard/Download/invalid.iso
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/invalid.iso
 tap "Choose ISO" "documentsui"
-if ! grep -Fq 'text="invalid.iso"' "$ANDROID_AVD_HOME/ui.xml"; then
+if ! grep -Fq 'invalid.iso' "$ANDROID_AVD_HOME/ui.xml"; then
     if ! grep -Fq 'text="Downloads"' "$ANDROID_AVD_HOME/ui.xml"; then tap "Show roots" 'text="Downloads"'; fi
-    tap "Downloads" 'text="invalid.iso"'
+    # A short viewport may expose just the preview description in grid view.
+    tap "Downloads" "invalid.iso"
 fi
 if grep -Fiq 'content-desc="List view"' "$ANDROID_AVD_HOME/ui.xml"; then
     tap "List view" 'content-desc="Grid view"'
+    await_ui 'text="invalid.iso"'
 fi
-tap "invalid.iso" 'Cannot read the PS2 boot program'
+# On API 30 a synthetic tap on the non-clickable title can leave the picker open.
+# Activate only the focused document row, never the separate preview button.
+adb shell input keyevent DPAD_DOWN
+snapshot
+python3 - "$ANDROID_AVD_HOME/ui.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+row, = [n for n in ET.parse(sys.argv[1]).iter("node") if n.get("focused") == "true"]
+if (row.get("resource-id") != "com.android.documentsui:id/item_root" or
+        row.find(".//node[@text='invalid.iso']") is None):
+    raise SystemExit("DocumentsUI did not focus the invalid disc")
+PY
+adb shell input keyevent ENTER
+await_ui 'Cannot read the PS2 boot program'
 adb shell pidof "$app"
 tap Close
 timeout 20 adb shell "while pidof '$app' >/dev/null; do sleep 0.2; done"
