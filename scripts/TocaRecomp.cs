@@ -20,7 +20,7 @@ using System.Windows.Forms;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.26";
+    internal const string Version = "1.0.27";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -245,7 +245,9 @@ internal static class TocaRecomp
             throw new ArgumentException("DTM mod directory does not exist: " + dtmMod);
 
         string python = Path.Combine(setup, "tools", "python", "python.exe");
-        if (!File.Exists(python))
+        string toolRoot = Path.Combine(setup, "tools");
+        ToolIntegrity.CheckRoot(toolRoot);
+        if (!ToolIntegrity.Matches(Path.Combine(toolRoot, "python"), "python"))
         {
             if (direct) throw new IOException("Run --prepare before using --direct.");
             InstallPython(setup, setupOnly);
@@ -253,6 +255,12 @@ internal static class TocaRecomp
         string support = PrepareSupport(data, direct);
         var command = new List<string> { "-B", "-I", "-X", "utf8", Path.Combine(support, "Run-PreparedWindows.py") };
         command.AddRange(new[] { "-Disc", disc, "-DataDirectory", data, "-SetupDirectory", setup });
+        foreach (var name in ToolIntegrity.ToolNames)
+        {
+            if (name == "python" || ToolIntegrity.Matches(Path.Combine(toolRoot, name), name)) continue;
+            if (direct) throw new IOException("Missing or damaged " + name + ". Run --prepare to repair the tools.");
+            command.AddRange(new[] { "-RepairTool", name });
+        }
         if (direct) command.Add("-Direct");
         if (setupOnly) command.Add("-SetupOnly");
         if (inspectDisc) command.Add("-InspectDisc");
@@ -328,7 +336,7 @@ internal static class TocaRecomp
         string target = Path.Combine(tools, "python");
         using (File.Open(Path.Combine(tools, ".python-bootstrap.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
-            if (File.Exists(Path.Combine(target, "python.exe"))) return;
+            if (ToolIntegrity.Matches(target, "python")) return;
             if (reportProgress) Console.WriteLine("progress 0.02 Installing the embedded Python runtime");
             string staging = Path.Combine(tools, ".python-" + Guid.NewGuid().ToString("N"));
             string backup = staging + ".previous";
@@ -337,7 +345,7 @@ internal static class TocaRecomp
                 using (Stream resource = typeof(TocaRecomp).Assembly.GetManifestResourceStream("bootstrap/python.zip"))
                 using (var archive = new ZipArchive(resource, ZipArchiveMode.Read))
                     archive.ExtractToDirectory(staging);
-                if (!File.Exists(Path.Combine(staging, "python.exe"))) throw new IOException("The embedded Python runtime is incomplete.");
+                if (!ToolIntegrity.Matches(staging, "python")) throw new IOException("The embedded Python runtime is incomplete.");
                 if (Directory.Exists(target)) Directory.Move(target, backup);
                 try { Directory.Move(staging, target); }
                 catch (IOException)
@@ -379,7 +387,7 @@ internal static class TocaRecomp
         if (MatchesSupportFile(file, contents)) return;
 
         Directory.CreateDirectory(Path.GetDirectoryName(file));
-        string temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temporary = Path.Combine(Path.GetDirectoryName(file), Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             File.WriteAllBytes(temporary, contents);

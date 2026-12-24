@@ -91,6 +91,7 @@ try {
     foreach ($resource in $resources.GetEnumerator()) {
         $options += "/resource:`"$($resource.Value)`",$($resource.Key),private"
     }
+    $options += '"' + (Join-Path $PSScriptRoot 'ToolIntegrity.cs') + '"'
     $options += '"' + (Join-Path $PSScriptRoot 'TocaRecomp.cs') + '"'
     [IO.File]::WriteAllLines($response, [string[]]$options, [Text.Encoding]::UTF8)
     & $compiler "@$response"

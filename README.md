@@ -4,6 +4,12 @@
 
 On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
 
+## Changes in v1.0.27
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.27)
+
+Windows now checks the installed build tools before use. If direct launch detects damage, run setup again to restore the affected tools from verified archives. The portable Linux SDK now checks installed files and compiler wrappers. Run `--prepare` once after updating to refresh an older SDK. Your disc and saves stay in place.
+
 ## Changes in v1.0.26
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.26)

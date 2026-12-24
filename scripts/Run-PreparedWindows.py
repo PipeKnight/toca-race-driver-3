@@ -429,6 +429,7 @@ def main():
         parser.add_argument(f'-{name}', type=Path)
     for name in ('Fullscreen', 'Widescreen', 'WideCamera', 'NoSave', 'InspectDisc', 'Direct', 'SetupOnly'):
         parser.add_argument(f'-{name}', action='store_true')
+    parser.add_argument('-RepairTool', action='append', default=[])
     parser.add_argument('-FrameLimit', type=int, default=0)
     args = parser.parse_args()
     setup = args.SetupDirectory
@@ -446,10 +447,11 @@ def main():
         with (setup / '.toca-setup.lock').open('a+b') as lock:
             lock.seek(0)
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            if args.RepairTool and prepare:
+                prepare['install_tools'](setup, args.RepairTool)
             if not inspection_backend.is_dir():
                 if args.Direct:
                     raise OSError(PREPARE_FIRST)
-                prepare['install_tools'](setup)
                 prepare['prepare_backend'](setup, inspection_backend, config, reference=True)
             if folder or disc.suffix.lower() == '.chd':
                 build = 'dvd-reader-folder' if folder else 'dvd-reader'
@@ -457,7 +459,6 @@ def main():
                 if not reader.is_file():
                     if args.Direct:
                         raise OSError(PREPARE_FIRST)
-                    prepare['install_tools'](setup)
                     if prepare['build'](setup, inspection_backend, disc, 'disc-inspection', config, reader_only=True):
                         raise OSError('Could not build the local DVD reader.')
                 os.environ['PS2_DVD_READER'] = str(reader)
@@ -485,7 +486,6 @@ def main():
             if needs_build:
                 if args.Direct:
                     raise OSError(PREPARE_FIRST)
-                prepare['install_tools'](setup)
                 prepare['prepare_backend'](setup, backend, config, reference)
                 if args.SetupOnly:
                     print(f"progress 0.25 Recompiling {identity['serial']} {identity['version']}", flush=True)
@@ -497,9 +497,6 @@ def main():
                 if not runner.is_file() or not sdl.is_file():
                     raise OSError('The build did not produce the Windows runner and its SDL dependency.')
 
-            runtime = compiler.with_name('libwinpthread-1.dll')
-            if not args.Direct and not needs_build and not (runtime.is_file() and runtime.stat().st_size):
-                prepare['install_tools'](setup)
             ensure_pthread_runtime(compiler, runner)
             if not repair_shader_compiler(backend, runner) and os.environ.get('PS2_GPU_BACKEND') != 'vulkan':
                 print('DXC unavailable. Direct3D 12 shader compilation may take longer.', file=sys.stderr)
