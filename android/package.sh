@@ -50,7 +50,7 @@ cat >BuildDisc.java <<EOF
 package org.pipeknight.mobile;
 final class BuildDisc {
     static final String MODE = "$mode", ID = "$boot", SHA = "$elf_sha";
-    static final boolean BENCH = ${bench:-false};
+    static final boolean BENCH = ${bench:-false}, HALF = ${half:?};   // HALF: every second picture unless the player changes it
 }
 EOF
 javac --release 11 -encoding UTF-8 -classpath "$jar" -d classes "$src/Driver.java" "$shared/touch/TouchView.java" BuildDisc.java

@@ -145,7 +145,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         options.addView(vulkan);
         options.addView(racing);
         pictures.addView(skip);
-        half = option("Half the pictures (cooler phone)", getPreferences(MODE_PRIVATE).getBoolean("half", false));
+        half = option("Half the pictures (cooler phone)", getPreferences(MODE_PRIVATE).getBoolean("half", BuildDisc.HALF));
         half.setOnCheckedChangeListener((b, on) -> getPreferences(MODE_PRIVATE).edit().putBoolean("half", on).apply());
         pictures.addView(half);
         menu.addView(options);
