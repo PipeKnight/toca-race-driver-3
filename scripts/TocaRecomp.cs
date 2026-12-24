@@ -20,7 +20,7 @@ using System.Windows.Forms;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.0.25";
+    internal const string Version = "1.0.27";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
@@ -216,7 +216,7 @@ internal static class TocaRecomp
             disc = File.ReadAllText(remembered).Trim();
         if (args.Length == 0 && portable && Environment.UserInteractive && !Console.IsInputRedirected)
         {
-            disc = screen.SelectDisc(disc, "TOCA Race Driver 3", "DVD images (*.iso;*.chd)|*.iso;*.chd");
+            disc = screen.SelectDisc(disc, "TOCA Race Driver 3", "DVD images (*.iso;*.chd)|*.iso;*.chd", portable && args.Length == 0);
             if (disc == null) return 0;
         }
         if (String.IsNullOrEmpty(disc)) throw new ArgumentException("Provide your disc path with --disc.");
@@ -245,7 +245,9 @@ internal static class TocaRecomp
             throw new ArgumentException("DTM mod directory does not exist: " + dtmMod);
 
         string python = Path.Combine(setup, "tools", "python", "python.exe");
-        if (!File.Exists(python))
+        string toolRoot = Path.Combine(setup, "tools");
+        ToolIntegrity.CheckRoot(toolRoot);
+        if (!ToolIntegrity.Matches(Path.Combine(toolRoot, "python"), "python"))
         {
             if (direct) throw new IOException("Run --prepare before using --direct.");
             InstallPython(setup, setupOnly);
@@ -253,6 +255,12 @@ internal static class TocaRecomp
         string support = PrepareSupport(data, direct);
         var command = new List<string> { "-B", "-I", "-X", "utf8", Path.Combine(support, "Run-PreparedWindows.py") };
         command.AddRange(new[] { "-Disc", disc, "-DataDirectory", data, "-SetupDirectory", setup });
+        foreach (var name in ToolIntegrity.ToolNames)
+        {
+            if (name == "python" || ToolIntegrity.Matches(Path.Combine(toolRoot, name), name)) continue;
+            if (direct) throw new IOException("Missing or damaged " + name + ". Run --prepare to repair the tools.");
+            command.AddRange(new[] { "-RepairTool", name });
+        }
         if (direct) command.Add("-Direct");
         if (setupOnly) command.Add("-SetupOnly");
         if (inspectDisc) command.Add("-InspectDisc");
@@ -328,7 +336,7 @@ internal static class TocaRecomp
         string target = Path.Combine(tools, "python");
         using (File.Open(Path.Combine(tools, ".python-bootstrap.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
-            if (File.Exists(Path.Combine(target, "python.exe"))) return;
+            if (ToolIntegrity.Matches(target, "python")) return;
             if (reportProgress) Console.WriteLine("progress 0.02 Installing the embedded Python runtime");
             string staging = Path.Combine(tools, ".python-" + Guid.NewGuid().ToString("N"));
             string backup = staging + ".previous";
@@ -337,7 +345,7 @@ internal static class TocaRecomp
                 using (Stream resource = typeof(TocaRecomp).Assembly.GetManifestResourceStream("bootstrap/python.zip"))
                 using (var archive = new ZipArchive(resource, ZipArchiveMode.Read))
                     archive.ExtractToDirectory(staging);
-                if (!File.Exists(Path.Combine(staging, "python.exe"))) throw new IOException("The embedded Python runtime is incomplete.");
+                if (!ToolIntegrity.Matches(staging, "python")) throw new IOException("The embedded Python runtime is incomplete.");
                 if (Directory.Exists(target)) Directory.Move(target, backup);
                 try { Directory.Move(staging, target); }
                 catch (IOException)
@@ -379,7 +387,7 @@ internal static class TocaRecomp
         if (MatchesSupportFile(file, contents)) return;
 
         Directory.CreateDirectory(Path.GetDirectoryName(file));
-        string temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temporary = Path.Combine(Path.GetDirectoryName(file), Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             File.WriteAllBytes(temporary, contents);
@@ -534,8 +542,32 @@ internal sealed class DiscDisplay
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(file), "render-scale.txt"), Scale ?? "");
     }
 
-    internal string SelectDisc(string previous, string title, string filter)
+    string QuickFile { get { return Path.Combine(Path.GetDirectoryName(file), "quick-play.txt"); } }
+
+    // Only skip the form. Keep the same disc checks, runner selection and update path.
+    internal bool CanResume(string previous, bool shift, bool allowChd)
     {
+        if (shift || String.IsNullOrEmpty(previous) || !File.Exists(QuickFile)) return false;
+        if (!previous.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) &&
+            !(allowChd && previous.EndsWith(".chd", StringComparison.OrdinalIgnoreCase))) return false;
+        try {
+            return String.Equals(File.ReadAllText(QuickFile), previous, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(previous);
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    internal void RememberChoice(string path, bool enabled)
+    {
+        if (enabled || File.Exists(QuickFile))
+            File.WriteAllText(QuickFile, enabled ? Path.GetFullPath(path) : "");
+    }
+
+    internal string SelectDisc(string previous, string title, string filter, bool quickAllowed)
+    {
+        bool resume = quickAllowed && CanResume(previous, false, filter.Contains("*.chd"));
+        if (resume && (Control.ModifierKeys & Keys.Shift) == 0) return previous;
         Application.EnableVisualStyles();
         using (var form = new Form { Text = title, StartPosition = FormStartPosition.CenterScreen,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
@@ -557,6 +589,9 @@ internal sealed class DiscDisplay
             };
             panel.Controls.Add(browse);
             Attach(panel);
+            var quick = new CheckBox { Text = "Skip this screen next time (hold Shift for settings)",
+                                       AutoSize = true, Checked = resume };
+            if (quickAllowed) panel.Controls.Add(quick);
             var play = new Button { Text = "Play", Width = 340, Height = 36 };
             play.Click += delegate {
                 string value = path.Text.Trim().Trim('"');
@@ -572,6 +607,7 @@ internal sealed class DiscDisplay
             form.AcceptButton = play;
             if (form.ShowDialog() != DialogResult.OK) return null;
             Accept();
+            if (quickAllowed) RememberChoice(path.Text, quick.Checked);
             return path.Text;
         }
     }

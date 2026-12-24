@@ -100,12 +100,18 @@ class CacheTest(unittest.TestCase):
                 package.writestr('bin/libwinpthread-1.dll', b'pinned')
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             tool = dict(File=archive.name, SHA256=digest, Probe='bin/clang++.exe')
+            tree = hashlib.sha256()
+            for filename, payload in [('bin/clang++.exe', b'compiler'), ('bin/libwinpthread-1.dll', b'pinned')]:
+                tree.update(filename.encode() + b'\0' + hashlib.sha256(payload).digest())
+            tool['TreeSHA256'] = tree.hexdigest()
             (root / 'WindowsTools.json').write_text(json.dumps({'python': {}, 'llvm-mingw': tool}))
             target = root / 'tools/llvm-mingw'
             (target / 'bin').mkdir(parents=True)
             (target / tool['Probe']).write_bytes(b'compiler')
             (target / '.installed').write_text(digest)
             with patch.object(tools.subprocess, 'run', side_effect=AssertionError('unexpected download')):
+                tools.install_tools(root)
+                (target / 'bin/libwinpthread-1.dll').write_bytes(b'broken')
                 tools.install_tools(root)
             self.assertEqual((target / 'bin/libwinpthread-1.dll').read_bytes(), b'pinned')
 

@@ -1,5 +1,7 @@
 """Verify standalone startup with a temporary disc and a recording helper."""
+import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -28,9 +30,15 @@ class Probe {
 }
 """, encoding="utf-8")
             subprocess.run([compiler, "/nologo", f"/out:{helper}", stub], check=True)
+            # Pin the recording helper in this test build only. A changed
+            # helper must be rejected before the launcher can execute it.
+            integrity = root / "ToolIntegrity.cs"
+            source = Path(__file__).with_name("ToolIntegrity.cs").read_text(encoding="utf-8")
+            pin = hashlib.sha256(b"python.exe\0" + hashlib.sha256(helper.read_bytes()).digest()).hexdigest()
+            integrity.write_text(re.sub(r'"python", "[a-f0-9]{64}"', f'"python", "{pin}"', source), encoding="utf-8")
             subprocess.run([compiler, "/nologo", f"/out:{exe}", "/reference:System.Windows.Forms.dll",
                             "/reference:System.IO.Compression.dll", "/reference:System.IO.Compression.FileSystem.dll",
-                            Path(__file__).with_name("TocaRecomp.cs")], check=True)
+                            integrity, Path(__file__).with_name("TocaRecomp.cs")], check=True)
             first = root / "first [disc].iso"
             second = root / "second.chd"
             first.touch()
@@ -52,5 +60,8 @@ class Probe {
             self.assertEqual(launch("--disc", second, launcher=True).returncode, 0)
             self.assertEqual(launch("--disc", second, "--inspect-disc").returncode, 0)
             self.assertEqual(remembered.read_text(encoding="utf-8-sig"), str(first))
+            with helper.open("ab") as stream:
+                stream.write(b"changed")
+            self.assertEqual(launch("--direct", "--disc", first).returncode, 3)
             first.unlink()
             self.assertEqual(launch().returncode, 2)

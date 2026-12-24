@@ -1,6 +1,24 @@
 # TOCA Race Driver 3 PS2 recompilation
 
-[Android ARM64 development builds](android/README.md) target SLUS-21182 v1.02. Android race and audio acceptance is still open.
+## Quick play on Windows
+
+On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
+
+## Changes in v1.0.27
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.27)
+
+Windows now checks the installed build tools before use. If direct launch detects damage, run setup again to restore the affected tools from verified archives. The portable Linux SDK now checks installed files and compiler wrappers. Run `--prepare` once after updating to refresh an older SDK. Your disc and saves stay in place.
+
+## Changes in v1.0.26
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.26)
+
+The optional **Soften engine cutouts** setting now recovers after longer periods at steady RPM. It remains off by default. Windows tests on PAL SLES-53087 revision 1.01 covered the final Clio Cup lap at Hockenheim and a simulated 25-second volume loss in the tutorial. See the [audio checks](https://github.com/PipeKnight/toca-race-driver-3/blob/v1.0.26/docs/scale-audio.md).
+
+The audio queue can now keep playing through a brief stall even when the game is already below full speed. This reduces short gaps in the sound. Sustained slowdowns can still interrupt playback.
+
+On Windows, choose **Skip this screen next time** in the portable disc picker. Hold **Shift** when opening the EXE to change settings or select another disc. If the image moves, the picker opens again.
 
 ## Changes in v1.0.25
 
@@ -226,3 +244,7 @@ The right face button or Esc cancels an unfinished swap. **Restore gamepad butto
 The four face buttons, both shoulders and both stick clicks share one layout across both ports. The game stores the layout as `pad_buttons` in `keys.ini`. Keyboard bindings, wheel calibration, analog triggers, Start, Select, D-pad and stick axes stay independent. The classic and racing trigger presets still work. With racing triggers, pressing the newly assigned Cross or Square overrides the corresponding partial trigger until you release the digital button.
 
 [RetroAchievements sign-in and race startup](docs/retroachievements.md)
+
+## Android
+
+[Android ARM64 development builds](android/README.md) target SLUS-21182 v1.02. Android race and audio acceptance is still open.
