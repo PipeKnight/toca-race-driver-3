@@ -16,7 +16,7 @@ import java.security.NoSuchAlgorithmException;
 
 public final class Driver extends Activity implements SurfaceHolder.Callback {
     static { System.loadLibrary("driver"); }
-    private static native String boot(int fd, String card, boolean vulkan, boolean racing, boolean skip);
+    private static native String boot(int fd, String card, boolean vulkan, boolean racing, boolean skip, boolean half);
     private static native void state(int mode);
     private static native void screen(Surface surface);
     private static native void input(int buttons, int steer, int left, int right, int brake, int gas);
@@ -33,7 +33,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
     private LinearLayout menu;
     private TouchView controls;
     private TextView message;
-    private CheckBox vulkan, racing, skip;
+    private CheckBox vulkan, racing, skip, half;
     private Button steering;
     private boolean running, resumed, ready, ended, closing;
     private int keys, hat, left, right, stick = 128;
@@ -135,7 +135,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setGravity(Gravity.CENTER);
         message = label(getTitle() + " · " + BuildDisc.MODE + "\n" +
-                        BuildDisc.ID + " · 1.02 · Local PS2 ISO\nExperimental build. Slowdowns and audio gaps are expected.");
+                        BuildDisc.ID + " · 1.02 · Local PS2 disc image\nExperimental build. Slowdowns and audio gaps are expected.");
         message.setPadding(dp(12), dp(8), dp(12), dp(8));
         menu.addView(message);
         LinearLayout options = new LinearLayout(this);
@@ -145,6 +145,9 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         options.addView(vulkan);
         options.addView(racing);
         options.addView(skip);
+        half = option("Half the pictures (cooler phone)", getPreferences(MODE_PRIVATE).getBoolean("half", false));
+        half.setOnCheckedChangeListener((b, on) -> getPreferences(MODE_PRIVATE).edit().putBoolean("half", on).apply());
+        options.addView(half);
         menu.addView(options);
         android.content.SharedPreferences saved = getPreferences(MODE_PRIVATE);
         steering = button("", v -> {
@@ -153,11 +156,11 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
             steering.setText("Touch steering: " + STEERING[next]);
         });
         steering.setText("Touch steering: " + STEERING[saved.getInt("steering", 0)]);
-        button("Choose ISO", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+        button("Choose ISO or CHD", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 7));
         File dir = getExternalFilesDir(null);
         if (dir != null) {
-            File disc = new File(dir, "Disc.iso");
+            File iso = new File(dir, "Disc.iso"), disc = iso.isFile() ? iso : new File(dir, "Disc.chd");
             if (disc.isFile()) button("Play installed disc", v -> start(Uri.fromFile(disc)));
             if (BuildDisc.BENCH && disc.isFile()) root.post(() -> start(Uri.fromFile(disc)));
         }
@@ -173,7 +176,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         if (running || ended) return;
         running = true;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        boolean gpu = vulkan.isChecked(), triggers = racing.isChecked(), fewer = skip.isChecked();
+        boolean gpu = vulkan.isChecked(), triggers = racing.isChecked(), fewer = skip.isChecked(), cool = half.isChecked();
         menu.setVisibility(View.GONE);
         fullscreen();
         controls.begin(STEERING[getPreferences(MODE_PRIVATE).getInt("steering", 0)]);
@@ -182,9 +185,9 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
             String reason;
             try (ParcelFileDescriptor file = getContentResolver().openFileDescriptor(uri, "r")) {
                 if (file == null) throw new IOException();
-                reason = boot(file.getFd(), new File(getFilesDir(), "card.ps2").getPath(), gpu, triggers, fewer);
+                reason = boot(file.getFd(), new File(getFilesDir(), "card.ps2").getPath(), gpu, triggers, fewer, cool);
             } catch (Exception e) {
-                reason = "Could not read the ISO. Choose a local file.";
+                reason = "Could not read the disc image. Choose a local file.";
             }
             String result = reason;
             runOnUiThread(() -> {

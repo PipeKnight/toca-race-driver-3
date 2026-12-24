@@ -38,6 +38,7 @@ fi
 # The touch controls live with the other shared Android sources in wrc-rally-evolved/android.
 if [[ -z $shared ]]; then shared=$(realpath -e "${ANDROID_SHARED:-../wrc-rally-evolved/android}"); fi
 test -s "$shared/touch/android.hpp"
+test -s "$shared/disc/open.hpp"
 sdk=${ANDROID_HOME:?Set ANDROID_HOME}
 ndk=${ANDROID_NDK_HOME:-$sdk/ndk/27.2.12479018}
 grep -q '^Pkg.Revision = 27.2.12479018' "$ndk/source.properties"
@@ -98,12 +99,14 @@ cmake -G Ninja -S "$engine" -B "$work/native" \
     -DPS2_WGPU_DIR="$work/wgpu" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -ffp-contract=off" "${extra[@]}"
 ninja -C "$work/native" -j "$jobs" ps2runtime "${libs[@]##*/}"
+chdr=$work/libchdr
+source "$shared/disc/build.sh"
 if [[ -n $renderer ]]; then source "$renderer/interactive/build.sh"; fi
 "$target-linux-android28-clang++" -std=c++20 -O2 -fPIC -shared -static-libstdc++ \
     -Wl,-z,max-page-size=16384,-z,defs,-s,-soname,libdriver.so \
     "${defines[@]}" -I"$engine/runtime/include" -I"$engine/runtime/src" -DPS2_GPU \
     "-DBOOT_FILE=\"$boot\"" "-DARCHIVE_NAME=\"$archive\"" "-DPAL_DISC=$pal" \
-    -I"$shared" -I"$shared/touch" -I"$shared/touch/gt3" \
-    "$src/driver.cpp" "$shared"/touch/gt3/input/*.cpp "$shared"/touch/gt3/base/*.cpp "${libs[@]}" "$work/native/libps2runtime.a" \
+    -I"$shared" -I"$shared/touch" -I"$shared/touch/gt3" -I"$chdr/include" \
+    "$src/driver.cpp" "$work/chdr.o" "$shared"/touch/gt3/input/*.cpp "$shared"/touch/gt3/base/*.cpp "${libs[@]}" "$work/native/libps2runtime.a" \
     "$work/wgpu/lib/libwgpu_native.a" -laaudio -landroid -llog -ldl -o "$work/libdriver.so"
 source "$src/package.sh"

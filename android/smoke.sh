@@ -65,7 +65,7 @@ PY
 }
 launch() {
     adb shell am start -W -n "$activity"
-    await_ui 'Choose ISO'
+    await_ui 'Choose ISO or CHD'
     grep -Fq "$boot" "$ANDROID_AVD_HOME/ui.xml"
     adb shell pidof "$app"
 }
@@ -80,7 +80,7 @@ launch
 echo "Not a DVD" > "$ANDROID_AVD_HOME/invalid.iso"
 adb push "$ANDROID_AVD_HOME/invalid.iso" /sdcard/Download/invalid.iso
 adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/invalid.iso
-tap "Choose ISO" "documentsui"
+tap "Choose ISO or CHD" "documentsui"
 if ! grep -Fq 'invalid.iso' "$ANDROID_AVD_HOME/ui.xml"; then
     if ! grep -Fq 'text="Downloads"' "$ANDROID_AVD_HOME/ui.xml"; then tap "Show roots" 'text="Downloads"'; fi
     # A short viewport may expose just the preview description in grid view.

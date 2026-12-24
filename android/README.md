@@ -6,15 +6,16 @@ The artifact expires after seven days. The job has read-only repository access a
 
 ## Test on a device
 
-Use Android 9 or later and the original, uncompressed ISO in local storage. The exact boot file
+Use Android 9 or later and your own disc as an ISO or a CHD in local storage. The exact boot file
 and SHA-256 are in [game.env](game.env). The app checks the boot executable and archive names.
-It reads the ISO in place on every run. CHD, extracted folders and other revisions are not supported here.
+It reads the image in place on every run. Make a CHD with `chdman createdvd`; it needs about half the space.
+Extracted folders and other revisions are not supported here.
 
 1. Extract the `android-arm64-preview` artifact, run `sha256sum -c *.apk.sha256` in its folder,
    then install the APK. Each CI run uses a temporary test certificate. Use a disposable device
    profile: changing certificates requires uninstalling the previous preview, which deletes its data.
-2. Choose **Vulkan** or uncheck it for software rendering. Select **Choose ISO**. Alternatively,
-   place `Disc.iso` in the app's external files directory and use **Play installed disc**.
+2. Choose **Vulkan** or uncheck it for software rendering. Select **Choose ISO or CHD**. Alternatively,
+   place `Disc.iso` or `Disc.chd` in the app's external files directory and use **Play installed disc**.
 3. Touch the screen to bring up the controls. **DRIVE** and **MENU** at the top left change between
    the race controls and the menu buttons; the pause button also brings up the menu buttons. In a race
    drag a thumb on the left half to steer and slide up a pedal for more pressure. A quick tap on a pedal
@@ -62,7 +63,7 @@ sources and objects on exit. Removing `local/android-build/cache` only removes d
 
 ## Accelerated builds
 
-Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/cf9dc24252e98f51675602e06a4043734d245100/android/interactive)
+Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/eb849654924de83055c724743686fd038009d723/android/interactive)
 from the revision pinned in the workflow. With Python 3.11+ and the same toolchain:
 
 ```sh

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,14 +21,23 @@ def replace(path, before, after):
 
 def prepare(work, cache, archive):
     profile = (ROOT / "scripts/WindowsPreviewSources.psd1").read_text()
-    backend = profile.split("Backend = @{", 1)[1].split("}", 1)[0]
-    pin = dict(re.findall(r"(\w+)\s*=\s*'([^']+)'", backend))
     cache.mkdir(parents=True, exist_ok=True)
-    source = cache / "backend.zip"
-    if not source.exists():
-        subprocess.run(["curl", "-fsSL", "--retry", "3", pin["Url"], "-o", source], check=True)
-    if hashlib.sha256(source.read_bytes()).hexdigest() != pin["SHA256"].lower():
-        raise ValueError(f"Unexpected backend checksum: {source}")
+
+    def fetch(entry, name):
+        text = profile.split(entry + " = @{", 1)[1].split("}", 1)[0]
+        pin = dict(re.findall(r"(\w+)\s*=\s*'([^']+)'", text))
+        source = cache / name
+        if not source.exists():
+            subprocess.run(["curl", "-fsSL", "--retry", "3", pin["Url"], "-o", source], check=True)
+        if hashlib.sha256(source.read_bytes()).hexdigest() != pin["SHA256"].lower():
+            raise ValueError(f"Unexpected checksum: {source}")
+        return pin, source
+
+    pin, source = fetch("Chd", "libchdr.tar.gz")
+    with tarfile.open(source) as t:
+        t.extractall(work, filter="data")
+    (work / pin["Directory"]).rename(work / "libchdr")
+    pin, source = fetch("Backend", "backend.zip")
     with zipfile.ZipFile(source) as z:
         z.extractall(work)
     engine = work / pin["Directory"]

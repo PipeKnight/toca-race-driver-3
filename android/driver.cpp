@@ -1,5 +1,6 @@
 #include "pad.hpp"
 #include "touch/android.hpp"
+#include "disc/open.hpp"
 #include "ps2/disc.hpp"
 #include "gs/gpu/gpu.hpp"
 #include <aaudio/AAudio.h>
@@ -185,21 +186,14 @@ struct Audio {
 };
 
 std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, bool vulkan, bool racing,
-                 bool skip) {
-    auto size = lseek(fd, 0, SEEK_END);
-    if (size <= 0) return "Choose a seekable ISO in local storage.";
+                 bool skip, bool half) {
+#ifdef BENCH
+    fd = bench::read(card, fd);
+#endif
+    if (auto wrong = disc::open(fd); !wrong.empty()) return wrong;
     std::string path, why;
     std::vector<uint8_t> elf;
-    if (!ps2::disc::open("local.iso", size, [fd](uint64_t off, void *out, size_t n) {
-        size_t done = 0;
-        while (done < n) {
-            auto got = pread(fd, static_cast<char *>(out) + done, n - done, off + done);
-            if (got < 0 && errno == EINTR) continue;
-            if (got <= 0) break;
-            done += got;
-        }
-        return done;
-    }) || !ps2::disc::read_boot_elf(path, elf, why)) return "Cannot read the PS2 boot program.";
+    if (!ps2::disc::read_boot_elf(path, elf, why)) return "Cannot read the PS2 boot program.";
     auto file = path.substr(path.find_last_of("\\/:") + 1);
     file.resize(file.find(';') == std::string::npos ? file.size() : file.find(';'));
     auto index = ps2::disc::find(ARCHIVE_NAME ".DIR");
@@ -224,7 +218,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     setenv("PS2_EARLY_FIFO", "1", 1);
     setenv("PS2_PILOT_NATIVE32", "1", 1);
     ordered_strip::mode = !vulkan ? ordered_strip::Control :
-        PAL_DISC ? ordered_strip::ReuseFeedback : ordered_strip::TapsTour;
+        PAL_DISC ? ordered_strip::FeedbackStack : ordered_strip::TourStack;
 #endif
 #ifdef OFFLINE_VU
     if (PAL_DISC) register_leaf_vu();
@@ -236,7 +230,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     setenv("PS2_INTERP_RANGE", "all", 1);
 #endif
 #ifdef BENCH
-    bench::load(card);
+    bench::load();
 #endif
     ps2::read_switches();
     auto &options = ps2::g_options;
@@ -263,7 +257,8 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     Render render(bench::value("split", 0));
 #else
 #ifdef ORDERED_RENDERER
-    if (vulkan && skip) frame_drop::configure(2);
+    frame_drop::half = half;
+    if (vulkan && (skip || half)) frame_drop::configure(skip ? 2 : 1);
 #endif
     Render render(true);
 #endif
@@ -310,13 +305,14 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 
 #define JNI(type) extern "C" JNIEXPORT type JNICALL
 JNI(jstring) Java_org_pipeknight_mobile_Driver_boot(JNIEnv *env, jclass cls, jint fd, jstring card,
-                                                   jboolean vulkan, jboolean racing, jboolean skip) {
+                                                   jboolean vulkan, jboolean racing, jboolean skip,
+                                                   jboolean half) {
     auto chars = env->GetStringUTFChars(card, nullptr);
     if (!chars) return nullptr;
     std::string save(chars);
     env->ReleaseStringUTFChars(card, chars);
     try {
-        auto reason = play(env, cls, fd, save, vulkan, racing, skip);
+        auto reason = play(env, cls, fd, save, vulkan, racing, skip, half);
         if (env->ExceptionCheck()) return nullptr;
         return env->NewStringUTF(reason.empty() ? "Session ended." : reason.c_str());
     } catch (const std::exception &) {

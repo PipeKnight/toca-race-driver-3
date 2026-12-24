@@ -24,6 +24,8 @@ cat "$src/../LICENSE" "$engine/LICENSE" "$engine/runtime/src/ipu/NOTICE" \
     "$ndk/toolchains/llvm/prebuilt/linux-x86_64/NOTICE" > assets/NOTICE.txt
 printf '\nTouch controls from GT3 Revisited\n' >> assets/NOTICE.txt
 cat "$shared/touch/gt3/LICENSE" >> assets/NOTICE.txt
+printf '\nlibchdr 0.3.0 with LZMA SDK, miniz, zstd and dr_flac\n' >> assets/NOTICE.txt
+cat "$chdr/LICENSE.txt" "$chdr"/deps/lzma-*/LICENSE "$shared/disc/NOTICE" >> assets/NOTICE.txt
 printf '\nwgpu-native 29.0.1.1 and wgpu (MIT)\nCopyright (c) 2021, 2025 The gfx-rs developers\n' >> assets/NOTICE.txt
 sed -n '/^Permission is hereby granted/,$p' "$engine/LICENSE" >> assets/NOTICE.txt
 cat >AndroidManifest.xml <<EOF
