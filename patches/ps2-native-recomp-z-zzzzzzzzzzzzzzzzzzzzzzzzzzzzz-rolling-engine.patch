@@ -1,0 +1,146 @@
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -760,6 +760,67 @@
+ };
+ EngineBlend g_engine_blend;
+ 
++// During acceleration the game crossfades quartets 0-3 and 4-7, and
++// alternates auxiliary pairs 8-9 and 10-11. Follow live pitch updates,
++// never a held PCM block. Do not alter the dry bus or guest registers.
++struct RollingEngine {
++    unsigned armed = 0, quiet = 0, changes = 0;
++    unsigned pitch[2] = {}, level[2] = {}, source[2] = {};
++
++    void step(const Core &core, const Routing &route, std::uint32_t noise) {
++        const auto &v = core.voices;
++        auto group = [&](int first, int count) {
++            for (int i = first; i < first + count; ++i)
++                if (v[i].phase == kOff || v[i].key_on || !v[i].pitch ||
++                    v[i].pitch != v[first].pitch || (noise & (1u << i))) return false;
++            return v[first].ssa != v[first + 1].ssa;
++        };
++        const bool pair = group(8, 2) || group(10, 2);
++        bool valid[2] = {};
++        bool muted = true, moved = false, heard = false;
++        for (int i = 0; i < 12; ++i) {
++            if (v[i].phase == kOff || !(v[i].voll || v[i].volr)) continue;
++            muted = false;
++            if (i < 8 && v[i].pitch) heard = true;
++        }
++        for (int j = 0; j < 2; ++j) {
++            const int i = j * 4;
++            const auto &voice = v[i];
++            const bool routed = (route.dry[0] & route.dry[1] & (1u << i)) != 0;
++            valid[j] = routed && group(i, 4) && (!muted || voice.ssa == source[j]);
++            if (!routed || voice.phase == kOff || voice.key_on || !voice.pitch ||
++                voice.ssa != source[j] || (noise & (1u << i))) level[j] = 0;
++            if (valid[j] && pitch[j] && voice.ssa == source[j] && pitch[j] != voice.pitch)
++                moved = true;
++            pitch[j] = valid[j] ? voice.pitch : 0;
++            source[j] = voice.ssa;
++        }
++        const bool bank = pair && (valid[0] || valid[1]);
++        if (!muted) {
++            if (heard && bank) armed = 330;
++            quiet = changes = 0;
++        } else if (armed) {
++            ++quiet;
++            if (bank && moved && quiet < 15000) {
++                changes = std::min(changes + 1u, 2u);
++                if (changes == 2) armed = 330;
++            }
++        }
++        if (armed) --armed;
++        if (armed && quiet == 750 && changes == 2)
++            std::fprintf(stderr, "[engine] muted for 500 ms with continuing pitch updates, live mix enabled\n");
++        // The short bridge has faded out by 156 ms. Renew this one only
++        // while the game changes pitch, for at most ten seconds.
++        for (int j = 0; j < 2; ++j) {
++            if (quiet > 222 && changes == 2 && armed > 12 && pair && valid[j])
++                level[j] = std::min(level[j] + 1u, 12u);
++            else if (level[j]) --level[j];
++        }
++    }
++};
++RollingEngine g_rolling;
++
++
+ void tick() {
+     const cost::Timer time_it(cost::kSpuTick);
+     std::int16_t out[kBatch * 2];
+@@ -770,7 +831,8 @@
+     // routing, pitch, ADSR and volume without changing any mixer state.
+     static const bool continuity = os::env("PS2_TOCA_ENGINE_BLEND") == "1";
+     std::int16_t live[kBatch] = {};
+-    unsigned from = 0, to = 0;
++    unsigned from = 0, to = 0, from4 = 0, to4 = 0;
++    std::int16_t live4[kBatch] = {};
+     static const bool trace_voices = os::env("PS2_VOICE_TRACE") == "1";
+     static unsigned batches = 0, window = 0;
+     struct VoiceSample { int peak; unsigned active, starts, last_ssa, pitch; };
+@@ -807,9 +869,23 @@
+         run_noise(g_cores[c], noise);
+         const std::uint32_t non = g_cores[c].regs[0x184 >> 1] | static_cast<std::uint32_t>(g_cores[c].regs[0x186 >> 1] & 0xFFu) << 16;
+         if (continuity && c == 0) {
++            const auto &v = g_cores[c].voices;
++            const auto before = g_rolling;
++            g_rolling.step(g_cores[c], route, non);
+             from = g_engine_blend.level;
+             to = g_engine_blend.step(g_cores[c], route, non);
+             if (!g_engine_blend.armed) from = 0;
++            auto prior = [&](int j) {
++                const int i = 4 * j;
++                if (before.source[j] != v[i].ssa || v[i].key_on || !v[i].pitch ||
++                    v[i].phase == kOff || (non & (1u << i)) ||
++                    !(route.dry[0] & route.dry[1] & (1u << i))) return 0u;
++                return before.level[j];
++            };
++            from = std::max(from, prior(0));
++            to = std::max(to, g_rolling.level[0]);
++            from4 = prior(1);
++            to4 = g_rolling.level[1];
+         }
+         for (int i = 0; i < 24; ++i) {
+             Voice &v = g_cores[c].voices[i];
+@@ -833,7 +909,10 @@
+                 level.last_ssa = v.ssa;
+                 level.pitch = v.pitch;
+             }
+-            render_voice(v, static_cast<unsigned>(i), route, sum[c], wet[c], c == 0 && i == 0 && (from || to) ? live : i == 1 ? rings[c][2] : i == 3 ? rings[c][3] : nullptr,
++            auto *raw = i == 1 ? rings[c][2] : i == 3 ? rings[c][3] : nullptr;
++            if (c == 0 && i == 0 && (from || to)) raw = live;
++            if (c == 0 && i == 4 && (from4 || to4)) raw = live4;
++            render_voice(v, static_cast<unsigned>(i), route, sum[c], wet[c], raw,
+                          (non >> i) & 1u ? noise : nullptr);
+             if (trace_voices && active_voice) {
+                 auto &peak = levels[c][i].peak;
+@@ -879,9 +958,10 @@
+             mix[0] += l;
+             mix[1] += r;
+         }
+-        if (from || to) {
++        if (from || to || from4 || to4) {
+             const int weight = static_cast<int>(from * (kBatch - n) + to * n);
+-            const int tail = live[n] * weight / (12 * int(kBatch) * 16);
++            const int weight4 = static_cast<int>(from4 * (kBatch - n) + to4 * n);
++            const int tail = (live[n] * weight + live4[n] * weight4) / (12 * int(kBatch) * 16);
+             for (int ch = 0; ch < 2; ++ch)
+                 mix[ch] += ps2::mix::master_sample(tail, master(g_cores[0].mvol[ch]));
+         }
+@@ -1232,6 +1312,7 @@
+     g_tick_pending = false;
+     g_first_tick = g_last_tick = 0;
+     g_engine_blend = {};
++    g_rolling = {};
+     clear_summary();
+     const std::string chip = os::env("PS2_DUMP_AUDIO"), out = os::env("PS2_AUDIO_DUMP");
+     if (!chip.empty() && g_chip_wav.open(chip)) std::fprintf(stderr, "[spu2] writing the sound chip's output to %s\n", chip.c_str());
+@@ -1376,7 +1457,7 @@
+ 
+ void state(ps2::state::Stream &s) {
+     s.tag("spu2");
+-    if (s.loading()) g_engine_blend = {};
++    if (s.loading()) { g_engine_blend = {}; g_rolling = {}; }
+     s.vec(g_ram);
+     for (Core &k : g_cores) {
+         s.pod(k.voices);

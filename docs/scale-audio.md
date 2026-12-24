@@ -1,5 +1,23 @@
 # Manual resolution changes and sound
 
+## Optional host mix for engine cutouts
+
+Select **Engine sound → Soften engine cutouts** in the launcher settings for a build exposing this option. On the command line, add `--soften-engine-cutouts` to the play command, including when using `--direct`. This opts in for that run only. Default launch settings leave the environment unchanged. The separate Windows disc picker remembers its own selection for standalone play.
+
+The Clio can briefly set all twelve monitored engine volumes to zero while pitched loops keep advancing. In a rear impact on the NTSC disc, volume writes at 20.7407 and 20.8905 seconds after checkpoint restore bracketed the mute. The dry group fell below 128 for 191.104 ms. The output device continued playing other effects. Coasting instead of reversing avoided contact and reduced the longest quiet interval to 1.042 ms.
+
+Enable **Soften engine cutouts** in the standalone Windows picker, or use `PS2_TOCA_ENGINE_BLEND=1`. The host watches for two pitch-matched quartets and another pair. After 12 ms of group silence it can mix a quiet, currently running loop through the master gain with an 8 ms ramp. The contribution times out even during an intentional mute. Reset, voice re-key, changed sample source and disabled dry routing cancel the blend. The guest registers, capture rings, reverb and dry bus trace stay unchanged. A failure from Check-VoiceTrace.py remains a failure.
+
+Compare the same checkpoint with the option off and on. Dump chip.wav and align samples by index. The test case changed the output only during a 144 ms interval after impact. A separate 3,450-field fixed-camera drive and the no-contact control both produced identical PCM with either setting. Leave it off for strict guest audio. PAL, camera transitions and longer engine losses need separate checks.
+
+## Sustained mute while accelerating
+
+In the Clio capture the active quartet can move between voices 0–3 and 4–7, with auxiliary pairs at 8–9 or 10–11. The extended path needs an initially audible bank, followed by simultaneous zero volumes, a matching auxiliary pair and two pitch changes. It uses only live, routed voices. A re-key, source replacement, noise or routing change discards the affected contribution. A main pitch update renews a 220 ms window. If that pitch holds steady during a shift, fresh auxiliary updates can keep the mix active for up to 440 ms after the last main update. A static auxiliary pitch cannot extend this window. After ten seconds the mixer also requires a recent pitch change on an auxiliary pair (8–9 or 10–11). The pair must keep the same source between observations. A key-on, a switch to a different source or a change on the main layer alone cannot renew a prolonged mute. The mix fades out if updates stop. This option can still make a deliberate transition audible, so it remains off by default. A 500 ms event in the runner log indicates this specific condition.
+
+For the regression test, mute voices 0–11 on core 0 from 5 to 10 seconds in a private test runner. Preserve pitch changes, envelopes, voice stepping and other sounds. The diagnostic dry bus must stay quiet for five seconds regardless of the host mix. Compare stereo PCM with the option off and on. Outside the mute and its 8 ms release the streams must agree. Also compare a normal drive without injection. Repeat with the mute extended through second 21. The earlier guard stopped at 15.205 s despite continued updates. With the new guard, check that the recovered signal remains present in each of the last five seconds and ends within 8 ms of normal volume returning. Hold auxiliary pitches constant as a negative control and check that the ten-second limit still takes effect. The injected mute tests a possible cause. It cannot identify the cause of the original report by itself.
+
+## Separate scale-switch report
+
 The Windows PAL report changed from 4× to 2×, then 1× and back to 2×. The runner logged several seconds of shader work and five audio starvation events. At fixed resolution there were also long sections below 50 Hz. Those sections need separate CPU and graphics timing.
 
 The fixed-scale renderer now prepares 1×, 2× and 4× pipelines at startup and retains programs across manual switches. This trades startup time for shorter interruptions. A prepared native return takes precedence. The renderer still reserves the destination buffers before switching. Auto Scale, benchmarking, custom shaders and the hardware path skip the additional preparation. Low Spec skips the extra startup work. Use PS2_PREWARM_STANDARD=0 to skip the additional preparation on a fixed scale. A previously unseen 3× program may still compile on first use.
@@ -190,3 +208,48 @@ trimming 100 ms at both ends, no 10 ms block in either stereo output
 had a peak below 128. The device played 56.61 s in 57.83 s. Sound
 stretching varied with load even though the bank stayed active.
 Check the affected car and camera on PAL before inferring a cause.
+
+## Separating key changes from a muted engine bank
+
+For the same NTSC Clio checkpoint set `PS2_VOICE_TRACE=1` and
+`PS2_VOICE_BUS=0:0-11` in the runner. Compare 1,250 fields of Cross
+against the same input with ten fields of Triangle at 7570 and 8120.
+Run `python scripts/Check-VoiceTrace.py runner.log --max-quiet-ms 100`.
+The camera test is expected to flag two transitions. The fixed camera
+control should pass.
+
+Each optional `[bus-state]` line contains the window, group and three
+sample counts. They show whether any voice was active, had a nonzero
+volume register or had a nonzero pitch at the start of each 32-sample
+batch. The estimates have 0.67 ms resolution. A sweep can have a nonzero
+register while its effective gain is zero. Different voices can satisfy
+each condition. Use the stereo bus for actual silence and the register
+counts to investigate its cause. The command also accepts older logs.
+
+The first switch produced a 107.31 ms quiet interval including about
+31 ms without active voices and 75 ms with zero volume registers.
+The second produced 141.31 ms. A separate probe confirmed decoded
+sample data and active envelopes before the new volumes rose. The
+fixed-camera control peaked at 1.04 ms of quiet. Check sustained loss
+separately. Changing master gain cannot recover a muted voice.
+
+### PAL rolling-start regression
+
+Run `python scripts/check_engine_pitch.py path/to/runtime/src/iop/spu2.cpp --cxx clang++` after applying the backend patches. This checks the actual mixer gate with synthetic voices. No disc is needed.
+
+Use the Oschersleben tutorial with the option enabled. In a private test harness, mute the first twelve voices on core 0 from seconds 5 to 21, without stopping playback or pitch updates. Compare the same input with the option disabled. During the measured 25 seconds at 4× the earlier mix dropped out at 12.743 s while the auxiliary pitch was still moving. The revised mix contributed through 21.002 s. Repeat without injection to check the normal mix. This exercises the recovery path. The original cause of a sustained mute in normal play remains unconfirmed.
+
+### First finish on PAL
+
+The Windows and Unix preparation scripts now seed the indirect finish handler
+on known PAL and US executable layouts. Other layouts keep runtime discovery.
+The check is local to this optimization. It does not restrict accepted discs.
+
+Compare the same Oschersleben rolling start through the pit cutscene with an
+empty live EE cache and the same prepared VU programs. Check that the runner
+does not stop to translate 0x00240228. On the PAL 1.01 test at 2× on Windows,
+the affected interval fell from 35.72 seconds to 19.8 ms. The second run
+played 123.6 seconds of game sound without an underrun. The engine channels
+went quiet during the scene change. The optional mix changed sound only
+between 109.556 and 109.902 seconds. A gap in all device audio and an individual
+engine channel losing volume are separate failure modes.
