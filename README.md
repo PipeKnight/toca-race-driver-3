@@ -1,5 +1,9 @@
 # TOCA Race Driver 3 PS2 recompilation
 
+## Quick play on Windows
+
+On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
+
 ## Changes in v1.0.25
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.25)
