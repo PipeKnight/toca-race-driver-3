@@ -138,17 +138,18 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
                         BuildDisc.ID + " · 1.02 · Local PS2 disc image\nExperimental build. Slowdowns and audio gaps are expected.");
         message.setPadding(dp(12), dp(8), dp(12), dp(8));
         menu.addView(message);
-        LinearLayout options = new LinearLayout(this);
+        LinearLayout options = new LinearLayout(this), pictures = new LinearLayout(this);
         vulkan = option("Vulkan", true);
         racing = option("Racing triggers", false);
         skip = option("Skip pictures to keep speed", true);
         options.addView(vulkan);
         options.addView(racing);
-        options.addView(skip);
+        pictures.addView(skip);
         half = option("Half the pictures (cooler phone)", getPreferences(MODE_PRIVATE).getBoolean("half", false));
         half.setOnCheckedChangeListener((b, on) -> getPreferences(MODE_PRIVATE).edit().putBoolean("half", on).apply());
-        options.addView(half);
+        pictures.addView(half);
         menu.addView(options);
+        menu.addView(pictures);
         android.content.SharedPreferences saved = getPreferences(MODE_PRIVATE);
         steering = button("", v -> {
             int next = (saved.getInt("steering", 0) + 1) % STEERING.length;

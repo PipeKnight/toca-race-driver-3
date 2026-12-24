@@ -23,7 +23,8 @@ Extracted folders and other revisions are not supported here.
    Using a controller hides the controls. It defaults to classic L2/R2. **Racing triggers** sends
    analog LT/RT to Square/Cross while retaining the face buttons.
 4. **Skip pictures to keep speed** leaves out whole pictures while the graphics chip is behind, so that
-   the game and its sound keep their speed. Uncheck it to draw every picture.
+   the game and its sound keep their speed. Uncheck it to draw every picture. **Half the pictures** draws every
+   second one, for less heat. It is off by default and its effect over a long race is not measured yet.
 5. Press Back twice within three seconds to quit. The memory card, `files/card.ps2` inside this
    app's private storage, is written before the app closes.
 
