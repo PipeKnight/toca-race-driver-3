@@ -22,6 +22,8 @@ mkdir -p res/mipmap-nodpi classes dex assets
 cp "$src/../store-art/icon.png" res/mipmap-nodpi/driver.png
 cat "$src/../LICENSE" "$engine/LICENSE" "$engine/runtime/src/ipu/NOTICE" \
     "$ndk/toolchains/llvm/prebuilt/linux-x86_64/NOTICE" > assets/NOTICE.txt
+printf '\nTouch controls from GT3 Revisited\n' >> assets/NOTICE.txt
+cat "$shared/touch/gt3/LICENSE" >> assets/NOTICE.txt
 printf '\nwgpu-native 29.0.1.1 and wgpu (MIT)\nCopyright (c) 2021, 2025 The gfx-rs developers\n' >> assets/NOTICE.txt
 sed -n '/^Permission is hereby granted/,$p' "$engine/LICENSE" >> assets/NOTICE.txt
 cat >AndroidManifest.xml <<EOF
@@ -46,9 +48,10 @@ cat >BuildDisc.java <<EOF
 package org.pipeknight.mobile;
 final class BuildDisc {
     static final String MODE = "$mode", ID = "$boot", SHA = "$elf_sha";
+    static final boolean BENCH = ${bench:-false};
 }
 EOF
-javac --release 11 -encoding UTF-8 -classpath "$jar" -d classes "$src/Driver.java" BuildDisc.java
+javac --release 11 -encoding UTF-8 -classpath "$jar" -d classes "$src/Driver.java" "$shared/touch/TouchView.java" BuildDisc.java
 d8 --lib "$jar" --min-api 28 --output dex classes/org/pipeknight/mobile/*.class
 aapt2 compile --no-crunch --dir res -o resources.zip
 aapt2 link -I "$jar" --manifest AndroidManifest.xml -A assets -o base.apk resources.zip

@@ -43,6 +43,17 @@ int main() {
               racing ? 0 : 255, racing ? 0 : 255);
         check({0, 128, 0, 0, 41, 207}, 0xc000, 207, 41, 0, 0);
         check({}, 0, 0, 0, 0, 0);
+        uint8_t touch[16]{};
+        touch[4] = 255, touch[14] = 90, touch[15] = 7;
+        mobile::Pad{}.publish(racing, touch);
+        ps2::latch_pads_now();
+        Bytes query(21);
+        query[0] = 1;
+        query[1] = 0x42;
+        auto a = exchange(query);
+        if (uint16_t(~(a[3] | (a[4] << 8))) != 0xc010 || a[15] != 90 || a[16] != 7)
+            throw std::runtime_error("Android pad: unexpected touch reply");
+        check({}, 0, 0, 0, 0, 0);
     }
     std::puts("SIO2: classic, racing triggers, touch, digital override and release passed");
 }

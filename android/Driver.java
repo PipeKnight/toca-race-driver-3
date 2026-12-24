@@ -16,10 +16,11 @@ import java.security.NoSuchAlgorithmException;
 
 public final class Driver extends Activity implements SurfaceHolder.Callback {
     static { System.loadLibrary("driver"); }
-    private static native String boot(int fd, String card, boolean vulkan, boolean racing);
+    private static native String boot(int fd, String card, boolean vulkan, boolean racing, boolean skip);
     private static native void state(int mode);
     private static native void screen(Surface surface);
     private static native void input(int buttons, int steer, int left, int right, int brake, int gas);
+    private static final String[] STEERING = {"drag", "tilt", "buttons"};
 
     private static boolean matches(ByteBuffer elf) throws NoSuchAlgorithmException {
         MessageDigest hash = MessageDigest.getInstance("SHA-256");
@@ -29,19 +30,20 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         return BuildDisc.SHA.equals(text.toString());
     }
 
-    private LinearLayout menu, controls;
+    private LinearLayout menu;
+    private TouchView controls;
     private TextView message;
-    private CheckBox vulkan, racing;
+    private CheckBox vulkan, racing, skip;
+    private Button steering;
     private boolean running, resumed, ready, ended, closing;
-    private int keys, taps, hat, left, right, gas, brake, origin, stick = 128, steer = 128;
-    private int wheelId = -1, gasId = -1, brakeId = -1;
+    private int keys, hat, left, right, stick = 128;
+    private long backAt = -10000;
 
-    private void send() {
-        input(keys | taps | hat, wheelId < 0 ? stick : steer, left, right, brake, gas);
-    }
-    private void releaseTouch() {
-        wheelId = gasId = brakeId = -1;
-        gas = brake = taps = 0;
+    private void send() { input(keys | hat, stick, left, right, 0, 0); }
+    /** A controller was used: its owner needs no buttons on the screen until the next touch. */
+    private void padInput() {
+        TouchView.event(TouchView.OTHER_INPUT, 0, 0, 0, 0);
+        controls.refresh();
         send();
     }
     private void update() {
@@ -49,18 +51,31 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         if (!active) {
             keys = hat = left = right = 0;
             stick = 128;
-            releaseTouch();
+            send();
+            controls.release();
         }
+        controls.listen(active);
         state(closing ? 2 : active ? 1 : 0);
     }
     public void surfaceCreated(SurfaceHolder holder) { screen(holder.getSurface()); ready = true; update(); }
-    public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) { releaseTouch(); }
+    public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) { controls.release(); }
     public void surfaceDestroyed(SurfaceHolder holder) { ready = false; update(); screen(null); }
-    public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); update(); }
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus && running) fullscreen();
+        update();
+    }
     protected void onResume() { super.onResume(); resumed = true; update(); }
     protected void onPause() { resumed = false; update(); super.onPause(); }
     public void onBackPressed() {
         if (!running) { finish(); return; }
+        // A thumb at the edge of the screen can go back by accident in a race.
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - backAt > 3000) {
+            backAt = now;
+            Toast.makeText(this, "Go back again to quit", Toast.LENGTH_SHORT).show();
+            return;
+        }
         closing = true;
         update();
     }
@@ -76,33 +91,10 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private static int axis(float value) { return Math.max(0, Math.min(255, Math.round(255 * value))); }
-    private boolean touch(View view, MotionEvent e) {
-        int action = e.getActionMasked();
-        if (action == MotionEvent.ACTION_CANCEL) { releaseTouch(); return true; }
-        for (int i = 0; i < e.getPointerCount(); i++) {
-            if (action != MotionEvent.ACTION_MOVE && i != e.getActionIndex()) continue;
-            int id = e.getPointerId(i);
-            int x = (int)e.getX(i);
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
-                if (id == wheelId) wheelId = -1;
-                if (id == gasId) { gasId = -1; gas = 0; }
-                if (id == brakeId) { brakeId = -1; brake = 0; }
-                continue;
-            }
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-                if (x < view.getWidth() / 2) {
-                    if (wheelId < 0) { wheelId = id; origin = x; }
-                } else if (x < view.getWidth() * 3 / 4) {
-                    if (brakeId < 0) brakeId = id;
-                } else if (gasId < 0) gasId = id;
-            }
-            if (id == wheelId) steer = axis(.5f + (x - origin) / (.36f * view.getWidth()));
-            int pressure = axis((1 - e.getY(i) / view.getHeight()) / .7f);
-            if (id == brakeId) brake = pressure;
-            if (id == gasId) gas = pressure;
-        }
-        send();
-        return true;
+    private void fullscreen() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
     private TextView label(String text) {
         TextView t = new TextView(this);
@@ -112,43 +104,12 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         t.setBackgroundColor(0x90091524);
         return t;
     }
-    private void addControls(FrameLayout root) {
-        controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout row = new LinearLayout(this);
-        String[] names = {"Left", "Up", "Down", "Right", "Circle", "Cross", "Start"};
-        int[] bits = {128, 16, 64, 32, 8192, 16384, 8};
-        for (int i = 0; i < names.length; i++) {
-            int mask = bits[i];
-            TextView key = label(names[i]);
-            key.setOnTouchListener((v, e) -> {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN: taps |= mask; break;
-                    case MotionEvent.ACTION_UP:
-                    case MotionEvent.ACTION_CANCEL: taps &= ~mask; break;
-                }
-                send();
-                return true;
-            });
-            row.addView(key, new LinearLayout.LayoutParams(0, dp(44), 1));
-        }
-        controls.addView(row);
-        FrameLayout zones = new FrameLayout(this);
-        zones.setOnTouchListener(this::touch);
-        LinearLayout hints = new LinearLayout(this);
-        for (String text : new String[]{"Drag to steer", "Brake ↑", "Gas ↑"})
-            hints.addView(label(text), new LinearLayout.LayoutParams(0, dp(28), hints.getChildCount() == 0 ? 2 : 1));
-        zones.addView(hints, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-        controls.addView(zones, new LinearLayout.LayoutParams(-1, 0, 1));
-        controls.setVisibility(View.GONE);
-        root.addView(controls);
-    }
-
-    private void button(String text, View.OnClickListener action) {
+    private Button button(String text, View.OnClickListener action) {
         Button b = new Button(this);
         b.setText(text);
         b.setOnClickListener(action);
         menu.addView(b);
+        return b;
     }
     private CheckBox option(String text, boolean checked) {
         CheckBox b = new CheckBox(this);
@@ -156,8 +117,8 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         b.setChecked(checked);
         return b;
     }
-    protected void onCreate(Bundle saved) {
-        super.onCreate(saved);
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(10, 18, 30));
         setContentView(root);
@@ -167,7 +128,9 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         android.util.DisplayMetrics m = getResources().getDisplayMetrics();
         int w = Math.min(m.widthPixels, m.heightPixels * 4 / 3);
         root.addView(panel, new FrameLayout.LayoutParams(w, w * 3 / 4, Gravity.CENTER));
-        addControls(root);
+        controls = new TouchView(this);
+        controls.setVisibility(View.GONE);
+        root.addView(controls, new FrameLayout.LayoutParams(-1, -1));
         menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setGravity(Gravity.CENTER);
@@ -178,15 +141,25 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         LinearLayout options = new LinearLayout(this);
         vulkan = option("Vulkan", true);
         racing = option("Racing triggers", false);
+        skip = option("Skip pictures to keep speed", true);
         options.addView(vulkan);
         options.addView(racing);
+        options.addView(skip);
         menu.addView(options);
+        android.content.SharedPreferences saved = getPreferences(MODE_PRIVATE);
+        steering = button("", v -> {
+            int next = (saved.getInt("steering", 0) + 1) % STEERING.length;
+            saved.edit().putInt("steering", next).apply();
+            steering.setText("Touch steering: " + STEERING[next]);
+        });
+        steering.setText("Touch steering: " + STEERING[saved.getInt("steering", 0)]);
         button("Choose ISO", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 7));
         File dir = getExternalFilesDir(null);
         if (dir != null) {
             File disc = new File(dir, "Disc.iso");
             if (disc.isFile()) button("Play installed disc", v -> start(Uri.fromFile(disc)));
+            if (BuildDisc.BENCH && disc.isFile()) root.post(() -> start(Uri.fromFile(disc)));
         }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(menu);
@@ -200,14 +173,16 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         if (running || ended) return;
         running = true;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        boolean gpu = vulkan.isChecked(), triggers = racing.isChecked();
+        boolean gpu = vulkan.isChecked(), triggers = racing.isChecked(), fewer = skip.isChecked();
         menu.setVisibility(View.GONE);
-        controls.setVisibility(View.VISIBLE);
+        fullscreen();
+        controls.begin(STEERING[getPreferences(MODE_PRIVATE).getInt("steering", 0)]);
+        update();
         new Thread(null, () -> {
             String reason;
             try (ParcelFileDescriptor file = getContentResolver().openFileDescriptor(uri, "r")) {
                 if (file == null) throw new IOException();
-                reason = boot(file.getFd(), new File(getFilesDir(), "card.ps2").getPath(), gpu, triggers);
+                reason = boot(file.getFd(), new File(getFilesDir(), "card.ps2").getPath(), gpu, triggers, fewer);
             } catch (Exception e) {
                 reason = "Could not read the ISO. Choose a local file.";
             }
@@ -254,12 +229,12 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
                                        device.getMotionRange(lt ? MotionEvent.AXIS_BRAKE : MotionEvent.AXIS_GAS) != null)) return true;
                 int value = e.getAction() == KeyEvent.ACTION_DOWN ? 255 : 0;
                 if (lt) left = value; else right = value;
-                send();
+                padInput();
                 return true;
             default: return super.dispatchKeyEvent(e);
         }
         if (e.getAction() == KeyEvent.ACTION_DOWN) keys |= bit; else keys &= ~bit;
-        send();
+        padInput();
         return true;
     }
     public boolean onGenericMotionEvent(MotionEvent e) {
@@ -272,7 +247,8 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
             left = axis(Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)));
         if (device != null && (device.getMotionRange(MotionEvent.AXIS_RTRIGGER) != null || device.getMotionRange(MotionEvent.AXIS_GAS) != null))
             right = axis(Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)));
-        send();
+        // A resting stick drifts. That is nobody using it.
+        if (hat != 0 || left > 20 || right > 20 || Math.abs(stick - 128) > 30) padInput(); else send();
         return true;
     }
 }

@@ -15,10 +15,16 @@ It reads the ISO in place on every run. CHD, extracted folders and other revisio
    profile: changing certificates requires uninstalling the previous preview, which deletes its data.
 2. Choose **Vulkan** or uncheck it for software rendering. Select **Choose ISO**. Alternatively,
    place `Disc.iso` in the app's external files directory and use **Play installed disc**.
-3. Use the top row for menus. Drag horizontally on the left to steer. Slide up on the right
-   to brake or accelerate. A controller defaults to classic L2/R2. **Racing triggers** sends
-   analog LT/RT to Square/Cross while retaining the face buttons. Android Back ends the session.
-   The emulated card is `files/card.ps2` inside this app's private storage.
+3. Touch the screen to bring up the controls. **DRIVE** and **MENU** at the top left change between
+   the race controls and the menu buttons; the pause button also brings up the menu buttons. In a race
+   drag a thumb on the left half to steer and slide up a pedal for more pressure. A quick tap on a pedal
+   is full pressure. **Touch steering** on the start screen changes to tilt or to two buttons.
+   Using a controller hides the controls. It defaults to classic L2/R2. **Racing triggers** sends
+   analog LT/RT to Square/Cross while retaining the face buttons.
+4. **Skip pictures to keep speed** leaves out whole pictures while the graphics chip is behind, so that
+   the game and its sound keep their speed. Uncheck it to draw every picture.
+5. Press Back twice within three seconds to quit. The memory card, `files/card.ps2` inside this
+   app's private storage, is written before the app closes.
 
 The hosted ARM64 APK includes the ordered 1x Vulkan renderer and a separate render worker.
 It still interprets EE and VU programs. Expect slow startup, low speed and audio gaps.
@@ -36,9 +42,13 @@ and your ISO to a private workspace under `$HOME` first. From the repository roo
 ```sh
 sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-CHECK_PAD=1 bash android/build.sh
-bash android/build.sh --iso "$HOME/discs/game.iso"
+shared=../wrc-rally-evolved/android
+CHECK_PAD=1 bash android/build.sh --shared "$shared"
+bash android/build.sh --shared "$shared" --iso "$HOME/discs/game.iso"
 ```
+
+The [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/android/toca-acceleration/android) hold the touch
+controls. Take the revision pinned in the workflow. `--shared` defaults to the sibling folder above.
 
 The `--iso` command builds a separate `personal` APK with offline EE translation. Unknown EE
 entries and vector programs use the interpreter. No private captures or compiler on the phone
@@ -52,7 +62,7 @@ sources and objects on exit. Removing `local/android-build/cache` only removes d
 
 ## Accelerated builds
 
-Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/1217d8e8ce670a583e5d6c1c519431f87859ff0e/android/interactive)
+Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/cf9dc24252e98f51675602e06a4043734d245100/android/interactive)
 from the revision pinned in the workflow. With Python 3.11+ and the same toolchain:
 
 ```sh
@@ -87,3 +97,10 @@ of **both** games before publishing either one. CI previews exercise the interpr
 - [ ] Pass three cold and three warm 20-minute races at 99.9–100.1% overall speed,
       99–101% each minute, at most 0.1% clock drift, with no audio underruns, audible gaps
       or unexplained pauses over 100 ms. Keep evidence for the exact APK tested.
+
+## Credits
+
+The touch controls use the gesture logic of [GT3 Revisited](https://github.com/matt-pulsipher/GT3-revisited)
+v0.9.7 (`41e11aece21f`) by Matthew Pulsipher and the GT3 Revisited contributors, MIT licence. The
+[shared sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/android/toca-acceleration/android/touch) list what was changed.
+The licence text is in the APK's notices.

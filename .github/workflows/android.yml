@@ -27,23 +27,25 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'emulator' 'platform-tools' 'system-images;android-30;default;x86_64'
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Fetch the shared renderer and touch controls
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: PipeKnight/wrc-rally-evolved
+          ref: cf9dc24252e98f51675602e06a4043734d245100
+          sparse-checkout: android
+          path: local/android-renderer
+          persist-credentials: false
       - name: Check both pad layouts and build the emulator preview
         env:
           CHECK_PAD: '1'
-        run: bash android/build.sh --emulator
+        run: |
+          bash local/android-renderer/android/touch/test.sh
+          bash android/build.sh --emulator --shared local/android-renderer/android
       - name: Test startup, invalid disc handling and reinstall on Android 11
         run: |
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           bash android/smoke.sh
-      - name: Fetch the shared ordered Vulkan sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          repository: PipeKnight/wrc-rally-evolved
-          ref: 1217d8e8ce670a583e5d6c1c519431f87859ff0e
-          sparse-checkout: android
-          path: local/android-renderer
-          persist-credentials: false
       - name: Build and verify ARM64 with the ordered Vulkan worker
         run: bash android/build.sh --renderer local/android-renderer/android
       - name: Upload the checked preview and checksum
@@ -69,7 +71,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: PipeKnight/wrc-rally-evolved
-          ref: 1217d8e8ce670a583e5d6c1c519431f87859ff0e
+          ref: cf9dc24252e98f51675602e06a4043734d245100
           sparse-checkout: android
           path: local/android-renderer
           persist-credentials: false

@@ -33,10 +33,11 @@ def verify(apk, abi, flavor, renderer="", vectors=""):
         raise ValueError("ELF LOAD segments must support 16 KiB pages")
     symbols = subprocess.check_output(["llvm-nm", "-D", "--defined-only", "libdriver.so"], text=True)
     methods = set(re.findall(r"Java_org_pipeknight_mobile_Driver_(\w+)", symbols))
-    if methods != {"boot", "screen", "state", "input"}:
-        raise ValueError(f"Unexpected JNI entry points: {methods}")
+    touch = set(re.findall(r"Java_org_pipeknight_mobile_TouchView_(\w+)", symbols))
+    if methods != {"boot", "screen", "state", "input"} or touch != {"configure", "area", "event", "tilt", "widgets"}:
+        raise ValueError(f"Unexpected JNI entry points: {methods} {touch}")
     translated = "register_generated_code" in symbols
-    if translated != (flavor == "personal"):
+    if translated != (flavor in ("personal", "bench")):
         raise ValueError("Wrong translation mode")
     if ("ordered_draw" in symbols) != (renderer == "ordered"):
         raise ValueError("Wrong Vulkan renderer")
@@ -48,7 +49,7 @@ def verify(apk, abi, flavor, renderer="", vectors=""):
     elif re.search(r" [Tt] \S*register_(?:mobile|leaf|generated)_vu", symbols):
         raise ValueError("Unexpected offline VU table")
     print(f"Renderer: {renderer or 'standard'}, offline VU: {vectors or 'none'}")
-    print(f"Verified {abi} {flavor}: {len(loads)} LOAD segments, {len(methods)} JNI entry points")
+    print(f"Verified {abi} {flavor}: {len(loads)} LOAD segments, {len(methods | touch)} JNI entry points")
 
 
 if __name__ == "__main__":

@@ -8,19 +8,21 @@ source "$src/game.env"
 abi=arm64-v8a
 flavor=preview
 renderer=
+shared=
 translations=
 args=()
 while (($#)); do
     case "$1" in
         --emulator) abi=x86_64; shift ;;
-        --renderer) renderer=$(realpath -e "${2:?missing shared Android source directory}"); shift 2 ;;
+        --shared) shared=$(realpath -e "${2:?missing shared Android source directory}"); shift 2 ;;
+        --renderer) renderer=$(realpath -e "${2:?missing shared Android source directory}"); shared=$renderer; shift 2 ;;
         --translations) translations=$(realpath -e "${2:?missing private input directory}"); shift 2 ;;
         --iso)
             if [[ ${GITHUB_ACTIONS:-} == true ]]; then echo "Local preparation only." >&2; exit 2; fi
             args=(--iso "$(realpath -e "${2:?missing ISO}")" --boot "$boot" --sha "$elf_sha")
             flavor=personal
             shift 2 ;;
-        *) echo "Usage: bash android/build.sh [--emulator] [--renderer DIR] [--iso FILE | --translations DIR]" >&2; exit 2 ;;
+        *) echo "Usage: bash android/build.sh [--emulator] [--shared DIR | --renderer DIR] [--iso FILE | --translations DIR]" >&2; exit 2 ;;
     esac
 done
 if [[ -n $translations ]]; then
@@ -33,6 +35,9 @@ if [[ -n $translations ]]; then
     fi
     flavor=personal
 fi
+# The touch controls live with the other shared Android sources in wrc-rally-evolved/android.
+if [[ -z $shared ]]; then shared=$(realpath -e "${ANDROID_SHARED:-../wrc-rally-evolved/android}"); fi
+test -s "$shared/touch/android.hpp"
 sdk=${ANDROID_HOME:?Set ANDROID_HOME}
 ndk=${ANDROID_NDK_HOME:-$sdk/ndk/27.2.12479018}
 grep -q '^Pkg.Revision = 27.2.12479018' "$ndk/source.properties"
@@ -98,6 +103,7 @@ if [[ -n $renderer ]]; then source "$renderer/interactive/build.sh"; fi
     -Wl,-z,max-page-size=16384,-z,defs,-s,-soname,libdriver.so \
     "${defines[@]}" -I"$engine/runtime/include" -I"$engine/runtime/src" -DPS2_GPU \
     "-DBOOT_FILE=\"$boot\"" "-DARCHIVE_NAME=\"$archive\"" "-DPAL_DISC=$pal" \
-    "$src/driver.cpp" "${libs[@]}" "$work/native/libps2runtime.a" \
+    -I"$shared" -I"$shared/touch" -I"$shared/touch/gt3" \
+    "$src/driver.cpp" "$shared"/touch/gt3/input/*.cpp "$shared"/touch/gt3/base/*.cpp "${libs[@]}" "$work/native/libps2runtime.a" \
     "$work/wgpu/lib/libwgpu_native.a" -laaudio -landroid -llog -ldl -o "$work/libdriver.so"
 source "$src/package.sh"

@@ -1,4 +1,5 @@
 #include "pad.hpp"
+#include "touch/android.hpp"
 #include "ps2/disc.hpp"
 #include "gs/gpu/gpu.hpp"
 #include <aaudio/AAudio.h>
@@ -11,6 +12,7 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #ifdef PERSONAL
 void register_generated_code();
@@ -21,6 +23,11 @@ void register_leaf_vu();
 #endif
 #ifdef ORDERED_RENDERER
 #include "ordered_strip.hpp"
+#endif
+
+#ifdef BENCH
+#include "bench/bench.hpp"
+#define TUNE(thread) bench::tune(thread)
 #endif
 
 namespace {
@@ -35,11 +42,16 @@ mobile::Pad pad;
 uint16_t pending = 0;
 
 void readPad(bool racing) {
+#ifdef BENCH
+    if (bench::pad()) return;
+#endif
     std::lock_guard lock(inputGuard);
     auto sample = pad;
     sample.buttons |= pending;
     pending = 0;
-    sample.publish(racing);
+    const auto touch = mobile::touch.poll();
+    if (mobile::touch.steering()) sample.steering = touch.axis(gt3r::PadAxis::LX);
+    sample.publish(racing, touch.pressure.data());
     // The backend's regular latch already ran before this vblank callback.
     ps2::latch_pads_now();
 }
@@ -58,8 +70,14 @@ void present(const ps2::gs::DisplayRegs *regs = nullptr) {
             }
             __android_log_print(ANDROID_LOG_INFO, "Driver", "Attached Vulkan surface");
         }
+#ifdef BENCH
+        if (regs && bench::hidden()) return;
+#endif
         if (regs) ps2::gs::present(*regs);
         else ps2::present_frame();
+#ifdef BENCH
+        if (regs) bench::shot(*regs);
+#endif
         return;
     }
     static std::vector<uint32_t> rgba;
@@ -80,6 +98,7 @@ void present(const ps2::gs::DisplayRegs *regs = nullptr) {
 #include "mobile-fast.hpp"
 #else
 struct Render {
+    explicit Render(bool = false) {}
     void post() { present(); }
     void finish() {}
 };
@@ -88,6 +107,7 @@ struct Render {
 struct Audio {
     AAudioStream *stream = nullptr;
     uint64_t frames = 0, missed = 0;
+    Clock::duration waited{};     // since the last field, for room in the device's buffer
     int prime = 0;
     bool started = false;
     bool start() {
@@ -122,12 +142,23 @@ struct Audio {
         AAudioStreamBuilder_delete(builder);
         if (result != AAUDIO_OK) return;
         // Prime with actual SPU2 batches only. Pause retains any queued frames.
-        prime = std::min({1920, AAudioStream_getBufferSizeInFrames(stream),
-                          2 * AAudioStream_getFramesPerBurst(stream)});
+        // 80 ms outlast the stalls of a race on the phone; 40 did not.
+        int most = 3840;
+#ifdef BENCH
+        most = int(bench::value("prime", most));
+#endif
+        const int room = most + 2 * AAudioStream_getFramesPerBurst(stream);
+        if (AAudioStream_getBufferSizeInFrames(stream) < room) AAudioStream_setBufferSizeInFrames(stream, room);
+        prime = std::min(most, AAudioStream_getBufferSizeInFrames(stream));
         if (prime <= 0) return;
         ps2::set_audio_sink([this](const int16_t *pcm, size_t count) {
+#ifdef BENCH
+            if (bench::silent()) return;
+#endif
             while (count && !stopping) {
+                const auto from = Clock::now();
                 auto n = AAudioStream_write(stream, pcm, count, started ? 20000000 : 0);
+                waited += Clock::now() - from;
                 if (n < 0 && n != AAUDIO_ERROR_TIMEOUT) {
                     ps2::halt("Audio device disconnected. Reopen to reconnect.");
                     return;
@@ -153,7 +184,8 @@ struct Audio {
     }
 };
 
-std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, bool vulkan, bool racing) {
+std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, bool vulkan, bool racing,
+                 bool skip) {
     auto size = lseek(fd, 0, SEEK_END);
     if (size <= 0) return "Choose a seekable ISO in local storage.";
     std::string path, why;
@@ -203,6 +235,9 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 #else
     setenv("PS2_INTERP_RANGE", "all", 1);
 #endif
+#ifdef BENCH
+    bench::load(card);
+#endif
     ps2::read_switches();
     auto &options = ps2::g_options;
     options.disc_path = "local.iso";
@@ -212,6 +247,9 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     options.pal = PAL_DISC;
     options.rate_forced = true;
     options.memcard_path = card;
+#ifdef BENCH
+    if (auto own = bench::path("card"); !own.empty()) options.memcard_path = own;
+#endif
     uint32_t entry;
     if (!ps2::load_elf(elf, entry)) return "Cannot load the boot program.";
     ps2::boot(entry, {path});
@@ -220,7 +258,15 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     if (audio.prime <= 0) return "Cannot open 48 kHz stereo audio. Check the output device and reopen.";
     __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d", BOOT_FILE,
                         gpu::mode() == gpu::Mode::primary, audio.prime > 0);
-    Render render;
+#ifdef BENCH
+    if (auto why = bench::begin(); !why.empty()) return why;
+    Render render(bench::value("split", 0));
+#else
+#ifdef ORDERED_RENDERER
+    if (vulkan && skip) frame_drop::configure(2);
+#endif
+    Render render(true);
+#endif
     auto next = Clock::now();
     options.on_vblank = [&] {
         while (!active && !stopping) {
@@ -235,9 +281,21 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
             __android_log_print(ANDROID_LOG_INFO, "Driver", "Field %llu audio=%llu missed=%llu xruns=%d",
                                 (unsigned long long)ps2::frames_run(), (unsigned long long)audio.frames,
                                 (unsigned long long)audio.missed, AAudioStream_getXRunCount(audio.stream));
+#ifdef BENCH
+        if (!bench::field(render, audio)) { next = Clock::now(); return; }
+#endif
         next += std::chrono::nanoseconds(1000000000 / (PAL_DISC ? 50 : 60));
-        if (next < Clock::now() - 100ms) next = Clock::now();
+        const auto now = Clock::now();
+        const auto waited = std::exchange(audio.waited, {});
+#ifdef ORDERED_RENDERER
+        frame_drop::margin = int(std::chrono::duration_cast<std::chrono::microseconds>(next - now + waited).count());
+#endif
+        // A full audio buffer paced this field, so the guest is not late: its clock and the device's drifted apart.
+        if (next < now - 100ms || (next < now && waited > 2ms)) next = now;
         std::this_thread::sleep_until(next);
+#ifdef BENCH
+        bench::slept();
+#endif
     };
     ps2::run();
     render.finish();
@@ -252,13 +310,13 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 
 #define JNI(type) extern "C" JNIEXPORT type JNICALL
 JNI(jstring) Java_org_pipeknight_mobile_Driver_boot(JNIEnv *env, jclass cls, jint fd, jstring card,
-                                                   jboolean vulkan, jboolean racing) {
+                                                   jboolean vulkan, jboolean racing, jboolean skip) {
     auto chars = env->GetStringUTFChars(card, nullptr);
     if (!chars) return nullptr;
     std::string save(chars);
     env->ReleaseStringUTFChars(card, chars);
     try {
-        auto reason = play(env, cls, fd, save, vulkan, racing);
+        auto reason = play(env, cls, fd, save, vulkan, racing, skip);
         if (env->ExceptionCheck()) return nullptr;
         return env->NewStringUTF(reason.empty() ? "Session ended." : reason.c_str());
     } catch (const std::exception &) {
@@ -278,6 +336,7 @@ JNI(void) Java_org_pipeknight_mobile_Driver_state(JNIEnv *, jclass, jint mode) {
         std::lock_guard lock(inputGuard);
         pad = {};
         pending = 0;
+        mobile::touch.event(mobile::Touch::Cancel, 0, 0, 0, 0);
     }
 }
 JNI(void) Java_org_pipeknight_mobile_Driver_input(JNIEnv *, jclass, jint keys, jint steer, jint l, jint r,
