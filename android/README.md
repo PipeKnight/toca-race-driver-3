@@ -24,7 +24,9 @@ Extracted folders and other revisions are not supported here.
    analog LT/RT to Square/Cross while retaining the face buttons.
 4. **Skip pictures to keep speed** leaves out whole pictures while the graphics chip is behind, so that
    the game and its sound keep their speed. Uncheck it to draw every picture. **Half the pictures** draws every
-   second one, for less heat. It is off by default and its effect over a long race is not measured yet.
+   second one, for less heat. It is off by default. After [20 minutes
+   of TOCA 3](https://github.com/PipeKnight/wrc-rally-evolved/blob/c8334c52428e43f1ce71bd555f2ed11640a3e692/android/toca-races-2026-12-24.md#heat)
+   the test phone's battery was at 39.5 °C with it and at 42.1 °C without it.
 5. Press Back twice within three seconds to quit. The memory card, `files/card.ps2` inside this
    app's private storage, is written before the app closes.
 
