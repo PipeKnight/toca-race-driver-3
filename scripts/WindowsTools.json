@@ -5,6 +5,7 @@
     "SHA256": "97dae5274cc54867065e8d5a3226e48c35017ed332a0fdb0e27d5b5821961297"
   },
   "llvm-mingw": {
+    "TreeSHA256": "308725e99ff80c326acb8785a0ebef33aaeccd54e1445fb9641beefbd5f79939",
     "File": "llvm-mingw-20260908-ucrt-x86_64.zip",
     "Url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/llvm-mingw-20260908-ucrt-x86_64.zip",
     "SHA256": "1bcf74d06b724aeecaa6412ca85f5b26fb1da770e7cdcefa9263c9c5c3ad34b6",
@@ -12,6 +13,7 @@
     "Probe": "bin/clang++.exe"
   },
   "cmake": {
+    "TreeSHA256": "b9ec85ee82cb8fc85a20defeb54febcf4caec38c7ce879a5235bf6fc68c7af22",
     "File": "cmake-4.4.4-windows-x86_64.zip",
     "Url": "https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.zip",
     "SHA256": "bace36e94b31c68ab6fa295f26dfa11219e0701cf7c94b0284a7d1cb13dac536",
@@ -19,18 +21,21 @@
     "Probe": "bin/cmake.exe"
   },
   "ninja": {
+    "TreeSHA256": "1a2401bba7ed68a72c39803d3d7c43cdfcb55ceb8df94a76910a99c653de1eaf",
     "File": "ninja-win.zip",
     "Url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip",
     "SHA256": "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65",
     "Probe": "ninja.exe"
   },
   "mingit": {
+    "TreeSHA256": "0d050a264110576b2b3f36e3fe644ac0ffc49a80a1c72bb1ed95474b1a5981a5",
     "File": "MinGit-2.56.0.2-64-bit.zip",
     "Url": "https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/MinGit-2.56.0.2-64-bit.zip",
     "SHA256": "da35e72aa21c005a5a0d298cfbae110bc1609a815730ea0dde84b01a1b3cd3be",
     "Probe": "usr/bin/bash.exe"
   },
   "busybox": {
+    "TreeSHA256": "c4a7f1c8b9766882bab92cc709da4a739bdaf48ab3154de17f36c9e78a07ca6c",
     "File": "busybox-w64u-FRP-6075-g169694ebd.exe",
     "Url": "https://frippery.org/files/busybox/busybox-w64u-FRP-6075-g169694ebd.exe",
     "SHA256": "6e263d154d8548d1eb936f65d1d8312c80df31c45974e48d6335e4dcc0f4f34c",

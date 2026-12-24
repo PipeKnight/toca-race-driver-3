@@ -45,7 +45,24 @@ def tool_complete(directory, name, spec):
     return all(p.is_file() and p.stat().st_size for p in required)
 
 
-def install_tools(setup):
+def verified_tree(directory, spec):
+    # Same canonical form as ToolIntegrity.cs. Pinned tool names are ASCII.
+    if not directory.is_dir() or directory.is_symlink() or directory.is_junction():
+        return False
+    tree = hashlib.sha256()
+    for path in sorted(directory.rglob("*"), key=lambda p: p.relative_to(directory).as_posix()):
+        if path.is_symlink() or path.is_junction():
+            return False
+        relative = path.relative_to(directory).as_posix()
+        if path.is_dir() or relative == ".installed":
+            continue
+        tree.update(relative.encode() + b"\0")
+        with path.open("rb") as stream:
+            tree.update(hashlib.file_digest(stream, "sha256").digest())
+    return tree.hexdigest() == spec["TreeSHA256"]
+
+
+def install_tools(setup, repair=None):
     tools = json.loads((SUPPORT / "WindowsTools.json").read_text(encoding="utf-8"))
     tools.pop("python")  # The entry point extracts the bundled Python before invoking this script.
     root = setup / "tools"
@@ -54,7 +71,11 @@ def install_tools(setup):
         marker = target / ".installed"
         applets = spec.get("Applets", [])
         stamp = spec["SHA256"] + (" " + ",".join(applets) if applets else "")
-        if marker.is_file() and tool_complete(target, name, spec) and marker.read_text(encoding="ascii").strip() == stamp:
+        # The launcher checks complete trees before starting Python. The
+        # marker is informational and must never override a repair request.
+        if repair is not None and name not in repair:
+            continue
+        if repair is None and verified_tree(target, spec):
             continue
         print(f"Preparing {name}", flush=True)
         with tempfile.TemporaryDirectory(prefix=".tool-", dir=root) as temporary:
@@ -72,10 +93,10 @@ def install_tools(setup):
                     unpacked /= spec["Top"]
                 if name == "mingit":
                     shutil.copyfile(unpacked / "usr/bin/sh.exe", unpacked / spec["Probe"])
-            if not tool_complete(unpacked, name, spec):
+            if not tool_complete(unpacked, name, spec) or not verified_tree(unpacked, spec):
                 raise OSError(f"{spec['File']} is missing a required tool or runtime.")
             (unpacked / marker.name).write_text(stamp, encoding="ascii")
-            backup = stage / "previous"
+            backup = root / (name + ".invalid-" + stage.name)
             if target.exists():
                 target.rename(backup)
             try:
