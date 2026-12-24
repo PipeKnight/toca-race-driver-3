@@ -1,0 +1,75 @@
+--- a/runtime/src/iop/spu2.cpp
++++ b/runtime/src/iop/spu2.cpp
+@@ -768,6 +768,7 @@
+     unsigned pitch[2] = {}, level[2] = {}, source[2] = {};
+ 
+     unsigned main_motion = 0;
++    unsigned reacquire = 0, first_update = 0, previous_bank = 0;
+     unsigned aux_pitch[2] = {}, aux_source[2] = {}, aux_motion = 0;
+ 
+     void step(const Core &core, const Routing &route, std::uint32_t noise) {
+@@ -794,6 +795,7 @@
+         }
+         bool valid[2] = {};
+         bool muted = true, moved = false, heard = false;
++        unsigned continuing = 0, updated = 0;
+         for (int i = 0; i < 12; ++i) {
+             if (v[i].phase == kOff || !(v[i].voll || v[i].volr)) continue;
+             muted = false;
+@@ -806,12 +808,35 @@
+             valid[j] = routed && group(i, 4) && (!muted || voice.ssa == source[j]);
+             if (!routed || voice.phase == kOff || voice.key_on || !voice.pitch ||
+                 voice.ssa != source[j] || (noise & (1u << i))) level[j] = 0;
+-            if (valid[j] && pitch[j] && voice.ssa == source[j] && pitch[j] != voice.pitch)
+-                moved = true;
++            if (valid[j] && pitch[j] && voice.ssa == source[j]) {
++                continuing |= 1u << j;
++                if (pitch[j] != voice.pitch) updated |= 1u << j;
++            }
+             pitch[j] = valid[j] ? voice.pitch : 0;
+             source[j] = voice.ssa;
+         }
++        moved = updated != 0;
+         const bool bank = pair && (valid[0] || valid[1]);
++        // A held RPM can outlast the fade. Allow a short silent watch
++        // only after confirmed motion and while the same loop survives.
++        // Require two new updates plus fresh auxiliary motion to resume.
++        if (reacquire) --reacquire;
++        if (first_update) --first_update;
++        if (armed && muted && changes == 2 && bank && moved && aux_motion) {
++            previous_bank = updated;
++            reacquire = 4500;
++        }
++        previous_bank &= continuing;
++        if (!muted || !pair || !previous_bank) reacquire = first_update = 0;
++        if (!armed && reacquire && (updated & previous_bank) && aux_motion) {
++            if (first_update) {
++                armed = 330;
++                main_motion = 660;
++                first_update = 0;
++            } else {
++                first_update = 330;
++            }
++        }
+         if (!muted) {
+             main_motion = 0;
+             if (heard && bank) armed = 330;
+@@ -822,12 +847,15 @@
+                 changes = std::min(changes + 1u, 2u);
+                 if (changes == 2) {
+                     armed = 330;
+-                    main_motion = 660;
++                    // A long, confirmed mute can span a one-second RPM
++                    // plateau. Extend only while the same loop survives
++                    // and a second engine layer still changes pitch.
++                    main_motion = quiet >= 15000 && previous_bank ? 1500 : 660;
+                 }
+-            } else if (bank && changes == 2 && main_motion && aux_motion == 330) {
++            } else if (bank && changes == 2 && main_motion && aux_motion == 330 && (previous_bank || quiet < 15000)) {
+                 // A PAL downshift can hold the main loop at one pitch for
+                 // over 220 ms while the auxiliary loop keeps changing.
+-                // Only a fresh update can bridge it, at most 440 ms total.
++                // Only a fresh update can bridge it, bounded by main_motion.
+                 armed = std::max(armed, std::min(main_motion, 330u));
+             }
+         }
