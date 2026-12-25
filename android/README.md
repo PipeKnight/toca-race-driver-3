@@ -16,6 +16,7 @@ Extracted folders and other revisions are not supported here.
    profile: changing certificates requires uninstalling the previous preview, which deletes its data.
 2. Choose **Vulkan** or uncheck it for software rendering. Select **Choose ISO or CHD**. Alternatively,
    place `Disc.iso` or `Disc.chd` in the app's external files directory and use **Play installed disc**.
+   The app remembers the chosen file: the next start offers **Play** with its name.
 3. Touch the screen to bring up the controls. **DRIVE** and **MENU** at the top left change between
    the race controls and the menu buttons; the pause button also brings up the menu buttons. In a race
    drag a thumb on the left half to steer and slide up a pedal for more pressure. A quick tap on a pedal
@@ -66,7 +67,7 @@ sources and objects on exit. Removing `local/android-build/cache` only removes d
 
 ## Accelerated builds
 
-Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/eb849654924de83055c724743686fd038009d723/android/interactive)
+Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/53e68557389db0e2dc4a68f0dfbc9110dd4801ca/android/interactive)
 from the revision pinned in the workflow. With Python 3.11+ and the same toolchain:
 
 ```sh
