@@ -104,7 +104,12 @@ PY
 adb shell input keyevent ENTER
 await_ui 'Cannot read the PS2 boot program'
 adb shell pidof "$app"
+# The report is there, has both halves (Java and native) and names no file.
+tap "Test report" "Screen modes"
+grep -Fq 'Page 4096 bytes' "$ANDROID_AVD_HOME/ui.xml"
+if grep -Fq 'invalid.iso' "$ANDROID_AVD_HOME/ui.xml"; then exit 1; fi
+tap Close 'Cannot read the PS2 boot program'
 tap Close
 timeout 20 adb shell "while pidof '$app' >/dev/null; do sleep 0.2; done"
 launch
-echo "Android 11: launch, Back, reinstall, document picker, invalid ISO and restart passed"
+echo "Android 11: launch, Back, reinstall, document picker, invalid ISO, test report and restart passed"
