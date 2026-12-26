@@ -18,6 +18,10 @@ Use `PipeKnight <34810566+PipeKnight@users.noreply.github.com>` as the author an
 
 Ship future Windows releases as a single portable `.exe` with its setup files bundled. Players should be able to launch it directly without extracting a ZIP or installing it system-wide. Preserve the existing portable data and setup directory options.
 
+## Android releases
+
+The project owner permits compiled translations of this game's PS2 code in an Android release APK. Publish only after TOCA Race Driver 2 and 3 both pass Android acceptance with the intended release builds. Keep disc images, original executables, assets, generated sources, signing keys, saves and captures local and out of Git. Players provide the original disc for game data.
+
 ## Import acceptance
 
 Keep an individual Windows test record for every imported car, livery, circuit layout, and offered weather option. Run both the asset audit and the applicable in-game checks before marking an import verified. Record defects, untested cases, and the exact pack used for evidence. Apply the [import acceptance checklist](docs/acceptance-checklist.md#import-acceptance-by-asset) when reviewing a new import or changing shared conversion code.

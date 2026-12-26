@@ -1,0 +1,82 @@
+name: Android preview
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - android/**
+      - patches/**
+      - scripts/WindowsPreviewSources.psd1
+      - store-art/icon.png
+      - .github/workflows/android.yml
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install Android 35 and NDK r27c
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'emulator' 'platform-tools' 'system-images;android-30;default;x86_64'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Fetch the shared renderer and touch controls
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: PipeKnight/wrc-rally-evolved
+          ref: 53e68557389db0e2dc4a68f0dfbc9110dd4801ca
+          sparse-checkout: android
+          path: local/android-renderer
+          persist-credentials: false
+      - name: Check both pad layouts and build the emulator preview
+        env:
+          CHECK_PAD: '1'
+        run: |
+          bash local/android-renderer/android/touch/test.sh
+          bash android/build.sh --emulator --shared local/android-renderer/android
+      - name: Test startup, invalid disc handling and reinstall on Android 11
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          bash android/smoke.sh
+      - name: Build and verify ARM64 with the ordered Vulkan worker
+        run: bash android/build.sh --renderer local/android-renderer/android
+      - name: Upload the checked preview and checksum
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: android-arm64-preview
+          path: |
+            local/android-build/preview/arm64-v8a/*-preview.apk
+            local/android-build/preview/arm64-v8a/*-preview.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  translated:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner && vars.TOCA_PRIVATE_RUNNER == 'enabled'
+    runs-on: [self-hosted, linux, x64, toca-android]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: PipeKnight/wrc-rally-evolved
+          ref: 53e68557389db0e2dc4a68f0dfbc9110dd4801ca
+          sparse-checkout: android
+          path: local/android-renderer
+          persist-credentials: false
+      - name: Link private translations and verify the local APK
+        run: |
+          source android/game.env
+          bash android/build.sh --renderer local/android-renderer/android \
+            --translations "$HOME/toca-android/inputs/$package"

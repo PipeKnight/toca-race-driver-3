@@ -244,3 +244,7 @@ The right face button or Esc cancels an unfinished swap. **Restore gamepad butto
 The four face buttons, both shoulders and both stick clicks share one layout across both ports. The game stores the layout as `pad_buttons` in `keys.ini`. Keyboard bindings, wheel calibration, analog triggers, Start, Select, D-pad and stick axes stay independent. The classic and racing trigger presets still work. With racing triggers, pressing the newly assigned Cross or Square overrides the corresponding partial trigger until you release the digital button.
 
 [RetroAchievements sign-in and race startup](docs/retroachievements.md)
+
+## Android
+
+[Android ARM64 development builds](android/README.md) target SLUS-21182 v1.02. Android race and audio acceptance is still open.

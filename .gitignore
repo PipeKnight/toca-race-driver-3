@@ -1,5 +1,9 @@
 /.tools/
 /local/
+*.apk
+*.p12
+*.jks
+*.ps2
 /build/
 __pycache__/
 *.gpr
