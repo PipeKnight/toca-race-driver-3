@@ -8,13 +8,15 @@ On Windows, select **Skip this screen next time** to reuse the current disc when
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.28)
 
+**Linux:** If RecompLauncher stopped with "Linux tools are missing, outdated or damaged" after a complete setup, this update repairs the installation by itself during its setup, and your memory card stays as it is.
+
+Setup on Linux now also works on systems without `ar` and the other binutils programs, such as SteamOS.
+
 When RecompLauncher starts the game on Windows, no empty console window stays beside it any more. The console can still flash for a moment at the start. The launcher profile now also says that **Play** opens the game directly.
 
 After a save, the copy of the memory card is prepared over several frames instead of all at once. This is meant to shorten the pause that can follow a save.
 
 The Windows, Linux and macOS packages now carry the same icon as the Quiver page.
-
-On Linux, setup can use build tools that the launcher downloads itself. A game set up with them did not start from RecompLauncher and asked to repair the tools. It now starts, and the setup after this update repairs an affected folder.
 
 Setup runs once more after this update. Your disc and saves stay in place.
 
