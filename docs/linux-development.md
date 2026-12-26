@@ -24,7 +24,7 @@ mkdir -p "$(dirname "$work")"
 mkdir "$work" || exit 1
 python3 scripts/ps2nr_sdk.py "$work/backend.zip"
 unzip -q "$work/backend.zip" -d "$work"
-cd "$work/ps2-native-recomp-e5728d994ca47bf59c842d82a982723facb08b56"
+cd "$work/ps2-native-recomp-6753caa7e348e86d3a47f1337602522bc476d17e"
 tar -xf "$repo/.tools/downloads/libchdr-v0.3.0.tar.gz"
 git apply --no-index --whitespace=nowarn reference.diff
 
