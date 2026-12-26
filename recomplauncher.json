@@ -29,6 +29,7 @@
     }
   ],
   "start": {
+    "opens": "game",
     "program": [
       "AppRun",
       "TocaRecomp-Windows-x64.exe",
