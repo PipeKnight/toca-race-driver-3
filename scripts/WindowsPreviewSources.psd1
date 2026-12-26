@@ -117,6 +117,7 @@
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-finish-entry.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-engine-recovery.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-audio-pace.patch'
+        'ps2-native-recomp-zz-depth-probe.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

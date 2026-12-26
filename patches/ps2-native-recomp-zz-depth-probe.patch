@@ -1,0 +1,81 @@
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -298,7 +298,11 @@
+     }
+     const std::pair<std::uint32_t, std::uint32_t> range{first, end - first};
+     if (queue::active() && std::find(g_seen_ranges.begin(), g_seen_ranges.end(), range) != g_seen_ranges.end()) {
+-        gpu::download_async(g_memory, first, end - first, g_transfer_serial);
++        // The same tiny depth probe may straddle a page or a row of pages.
++        // Its byte span includes the intervening pages when the row changes.
++        const bool depth = spsm == PSMZ32 || spsm == PSMZ24 || spsm == PSMZ16 || spsm == PSMZ16S;
++        const bool depth_probe = depth && w <= 4 && h <= 4;
++        gpu::download_async(g_memory, first, end - first, g_transfer_serial, depth_probe);
+         g_transfer_stale = true;
+         g_stale_first = first;
+         g_stale_bytes = end - first;
+--- a/runtime/src/gs/gpu/gpu.hpp
++++ b/runtime/src/gs/gpu/gpu.hpp
+@@ -36,7 +36,7 @@
+ void texflush();
+ void wait_idle();
+ void download(std::uint8_t *memory, std::uint32_t offset = 0, std::uint32_t bytes = kMemorySize);
+-bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial);
++bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial, bool depth_probe);
+ bool finish_download(std::uint32_t serial);
+ // The depth round trip: trip_save copies graphics memory offset..offset+bytes (every sample) into one of
+ // kTripSlots copies, trip_restore puts it back in place of the upload under way (false, and nothing done, unless that upload has had
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -228,7 +228,7 @@
+ } g_bench;
+ std::vector<BenchInfo> g_bench_info;
+ std::uint64_t g_vblanks = 0;
+-// A slow one-page FIFO read may recur after the next large render target.
++// Small FIFO reads can recur after the next large render target.
+ bool g_early_fifo = false;
+ std::uint32_t g_fifo_window = 0, g_fifo_hold = 0;
+ 
+@@ -5988,7 +5988,7 @@
+     std::uint64_t capacity = 0;
+     std::uint8_t *memory = nullptr;
+     std::uint32_t offset = 0, bytes = 0, serial = 0;
+-    bool busy = false, ready = false;
++    bool busy = false, ready = false, small_read = false;
+ } g_pending;
+ 
+ void collect_download() {
+@@ -5999,7 +5999,7 @@
+     g_pending.busy = g_pending.ready = false;
+ }
+ 
+-bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial) {
++bool download_async(std::uint8_t *memory, std::uint32_t offset, std::uint32_t bytes, std::uint32_t serial, bool depth_probe) {
+     collect_download();
+     if (g_pending.busy) return false;
+     if (g_pending.capacity < bytes) {
+@@ -6010,6 +6010,8 @@
+     flush_all();
+     if (g_live) hw::live_position(static_cast<std::uint32_t>(g_commands.size())), hw::live_reader(offset, static_cast<std::uint64_t>(offset) + bytes);
+     if (g_scale != 1) dispatch_linear(kResolve, bytes / 4, push_params({offset / 4}));
++    // Only the scheduling hint changes. Copy and map the entire span.
++    const bool small_read = bytes == 8192 || depth_probe;
+     ReadbackCopy copy{g_pending.buffer, offset, bytes};
+     static const bool combine = os::env("PS2_FAST_FIFO") != "0";
+     // The submit thread must finish queuing the copy before the map request.
+@@ -6028,6 +6030,7 @@
+     g_pending.memory = memory;
+     g_pending.offset = offset;
+     g_pending.bytes = bytes;
++    g_pending.small_read = small_read;
+     g_pending.serial = serial;
+     g_pending.busy = true;
+     WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+@@ -6043,7 +6046,7 @@
+ bool finish_download(std::uint32_t serial) {
+     if (!g_pending.busy || g_pending.serial != serial) return false;
+     const bool diagnose = readback_log_enabled();
+-    const bool sample = g_early_fifo && g_scale == 1 && g_pending.bytes == 8192;
++    const bool sample = g_early_fifo && g_scale == 1 && g_pending.small_read;
+     const auto started = (diagnose || sample) ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+     wt::Scope s(wt::kWait);
+     while (g_pending.busy && !g_pending.ready) pump();
