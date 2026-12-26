@@ -154,7 +154,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         look.setPadding(dp(16), 0, 0, 0);
         RadioGroup looks = new RadioGroup(this);
         looks.setOrientation(LinearLayout.HORIZONTAL);
-        controls.icons = getPreferences(MODE_PRIVATE).getBoolean("icons", false);
+        controls.icons = getPreferences(MODE_PRIVATE).getBoolean("icons", true);
         for (int i = 0; i < 2; i++) {
             RadioButton choice = new RadioButton(this);
             choice.setId(i + 1);
