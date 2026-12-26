@@ -60,12 +60,12 @@ inline void listen() {
     std::thread([in = ends[0]] {
         std::string text;
         char part[4096];
-        unsigned kept = 0, more = 0;            // more: a panic explains itself in the next line
+        unsigned kept = 0, more = 0;            // more: a panic explains itself in the next line, a driver gives its date there
         for (ssize_t n; (n = read(in, part, sizeof part)) > 0 || (n < 0 && errno == EINTR);) {
             for (ssize_t i = 0; i < n; ++i) {
                 if (part[i] != '\n') { if (text.size() < 400) text += part[i]; continue; }
                 const bool take = wanted(text) || more;
-                more = text.find("panicked") != std::string::npos ? 2 : more ? more - 1 : 0;
+                more = text.find("panicked") != std::string::npos ? 2 : text.find("Driver Build") != std::string::npos ? 3 : more ? more - 1 : 0;
                 if (take && kept < 80) ++kept, line(text.c_str());
                 text.clear();
             }
