@@ -1,5 +1,6 @@
 # Sourced by build.sh after a successful native link. All packaging inputs are explicit.
-package=$package.$flavor
+number=$version-$flavor
+if [[ $flavor == release ]]; then number=$version; else package=$package.$flavor; fi
 mode=Interpreter
 if [[ $flavor == personal ]]; then mode="Local EE translation"; fi
 if [[ -n ${translations:-} ]]; then mode="Offline EE + VU"; fi
@@ -36,7 +37,7 @@ printf '\nwgpu-native 29.0.1.1 and wgpu (MIT)\nCopyright (c) 2021, 2025 The gfx-
 sed -n '/^Permission is hereby granted/,$p' "$engine/LICENSE" >> assets/NOTICE.txt
 cat >AndroidManifest.xml <<EOF
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$package"
-          android:versionCode="1" android:versionName="0.1.0-$flavor">
+          android:versionCode="1" android:versionName="$number">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
   <application android:allowBackup="false" android:extractNativeLibs="false" android:appCategory="game"
                android:icon="@mipmap/driver" android:label="$label"
@@ -52,10 +53,12 @@ cat >AndroidManifest.xml <<EOF
   </application>
 </manifest>
 EOF
+about="$boot · 1.02 · $mode\nExperimental build. Slowdowns and audio gaps are expected."
+if [[ $flavor == release ]]; then about="Version $number · needs your own disc $boot, version 1.02, as an ISO or CHD"; fi
 cat >BuildDisc.java <<EOF
 package org.pipeknight.mobile;
 final class BuildDisc {
-    static final String MODE = "$mode", ID = "$boot", SHA = "$elf_sha";
+    static final String ABOUT = "$about", VERSION = "$number", SHA = "$elf_sha";
     static final boolean BENCH = ${bench:-false}, HALF = ${half:?};   // HALF: every second picture unless the player changes it
 }
 EOF
@@ -77,7 +80,7 @@ apksigner verify --verbose --print-certs "$apk" | tee signature.txt
 grep -Eq '^Verified using v3 scheme .*: true' signature.txt
 zipalign -P 16 -c 4 "$apk"
 aapt dump badging "$apk" > badging.txt
-grep -F "package: name='$package' versionCode='1' versionName='0.1.0-$flavor'" badging.txt
+grep -F "package: name='$package' versionCode='1' versionName='$number'" badging.txt
 grep -F "launchable-activity: name='org.pipeknight.mobile.Driver'" badging.txt
 grep -Fx "sdkVersion:'28'" badging.txt
 grep -Fx "targetSdkVersion:'35'" badging.txt

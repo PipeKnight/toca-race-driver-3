@@ -30,6 +30,13 @@ Extracted folders and other revisions are not supported here.
    the test phone's battery was at 39.5 °C with it and at 42.1 °C without it.
 5. Press Back twice within three seconds to quit. The memory card, `files/card.ps2` inside this
    app's private storage, is written before the app closes.
+6. After a session the start screen offers **Test report**. It shows a plain text and lets you share it: the phone model and
+   Android version, screen modes, the options, the graphics driver and its error messages, and one row every ten seconds with
+   speed, longest field, sound gaps, left-out pictures, processor time, cores and clocks, interpreted calls and battery
+   temperature. It has no account, file names, location or time of day, and nothing is sent by itself.
+
+With **Vulkan** checked, a session now ends with a message when the graphics driver cannot start the renderer. Builds before
+26 December 2026 went on with the software renderer without a word, at about three pictures a second.
 
 The hosted ARM64 APK includes the ordered 1x Vulkan renderer and a separate render worker.
 It still interprets EE and VU programs. Expect slow startup, low speed and audio gaps.
@@ -82,6 +89,9 @@ The last command checks the exact private EE and VU inputs listed in the shared 
 and produces a `personal` build. Unknown vector programs still use the interpreter.
 The renderer uses ReuseFeedback for PAL and TapsTour for NTSC.
 
+`RELEASE=1` with `--translations` makes the package for players: the plain package ID, `version` from `game.env`, no development
+text. It publishes nothing. `NATIVE_ONLY=1` stops after `libdriver.so` and needs only the NDK, for a machine without the SDK or the key.
+
 The `translated` Actions job runs only on an owner dispatch from `main` with repository
 variable `TOCA_PRIVATE_RUNNER=enabled`. Use an isolated Linux x64 runner labeled `toca-android`
 restricted to this trusted workflow, with the SDK above, local inputs and the existing
@@ -101,7 +111,7 @@ of **both** games before publishing either one. CI previews exercise the interpr
 - [ ] Pass three consecutive audible one-minute races before testing the long grid.
 - [ ] Pass two 20-minute races, one from a cold phone and one from a warm one, at 99.9–100.1% overall speed,
       99–101% each minute, at most 0.1% clock drift, with no audio underruns, audible gaps
-      or unexplained pauses over 100 ms. Keep evidence for the exact APK tested.
+      or unexplained pauses over 100 ms. Keep evidence for the exact APK tested: its test report.
       (Owner's decision of 26 December 2026; before that, three cold and three warm races.)
 
 ## Credits

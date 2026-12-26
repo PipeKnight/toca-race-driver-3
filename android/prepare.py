@@ -63,10 +63,15 @@ def prepare(work, cache, archive):
                 f"__atomic_load_n(&{field}, __ATOMIC_RELAXED)")
     # Android has no host compiler. Allow an offline build to visit new EE entries.
     replace(src / "dispatch.cpp", "        record_miss(pc);\n        char reason[64];", """\
-        if (pc >= 0x10000u && pc < 0x02000000u && !(pc & 3u))
+        if (pc >= 0x10000u && pc < 0x02000000u && !(pc & 3u)) {
+            ++ps2_ee_interpreted;
             [[clang::musttail]] return interpret(c, 0u, depth);
+        }
         record_miss(pc);
         char reason[64];""")
+    # Counted for the test report (report.hpp).
+    dispatch = src / "dispatch.cpp"
+    dispatch.write_text('#include <cstdint>\nextern "C" { std::uint64_t ps2_ee_interpreted = 0; }\n' + dispatch.read_text())
     for kind, op in (("New", "flush"), ("Dynamic", "sync")):
         line = f'if (kind == ps2::vu::kQ{kind}) qread = "fl.{op}_q(r); ";'
         replace(engine / "recomp/vurecomp_gen.cpp", line, line.replace("qread =", "qread +="))
@@ -77,6 +82,14 @@ def prepare(work, cache, archive):
     gpu = src / "gs/gpu"
     replace(gpu / "gpu.hpp", "Win32, Metal }", "Win32, Metal, Android }")
     replace(gpu / "gpu.hpp", "bool attach_surface(", "void drop_android_surface();\nbool attach_surface(")
+    # A driver that gives up would otherwise leave no word in the test report.
+    line = "    dd.uncapturedErrorCallbackInfo.callback = on_error;\n"
+    replace(gpu / "gpu.cpp", line, line + """\
+    dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+    dd.deviceLostCallbackInfo.callback = [](WGPUDevice const *, WGPUDeviceLostReason why, WGPUStringView text, void *, void *) {
+        std::fprintf(stderr, "[gpu] error: device lost, reason %d: %.*s\\n", int(why), int(text.length == WGPU_STRLEN ? 0 : text.length), text.data);
+    };
+""")
     replace(gpu / "gpu.cpp", "bool attach_surface(const SurfaceTarget &target) {", """\
 void drop_android_surface() {
     if (!g_surface) return;

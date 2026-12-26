@@ -34,16 +34,20 @@ if [[ -n $translations ]]; then
            ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_ACTOR:-} == "${GITHUB_REPOSITORY_OWNER:?}" ]] || exit 2
     fi
     flavor=personal
+    # RELEASE=1: the package that players would get. Nothing here publishes it.
+    if [[ ${RELEASE:-0} == 1 ]]; then flavor=release; fi
 fi
+# NATIVE_ONLY=1 stops after the link and leaves libdriver.so in the output folder. It needs the NDK but no SDK, Java or key.
+native=${NATIVE_ONLY:-0}
 # The touch controls live with the other shared Android sources in wrc-rally-evolved/android.
 if [[ -z $shared ]]; then shared=$(realpath -e "${ANDROID_SHARED:-../wrc-rally-evolved/android}"); fi
 test -s "$shared/touch/android.hpp"
 test -s "$shared/disc/open.hpp"
-sdk=${ANDROID_HOME:?Set ANDROID_HOME}
+if [[ $native == 1 ]]; then sdk=; else sdk=${ANDROID_HOME:?Set ANDROID_HOME}; fi
 ndk=${ANDROID_NDK_HOME:-$sdk/ndk/27.2.12479018}
 grep -q '^Pkg.Revision = 27.2.12479018' "$ndk/source.properties"
 jar=${ANDROID_JAR:-$sdk/platforms/android-35/android.jar}
-test -s "$jar"
+[[ $native == 1 ]] || test -s "$jar"
 export PATH="${ANDROID_BUILD_TOOLS:-$sdk/build-tools/35.0.0}:$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
 host_cxx=${CXX_HOST:-/usr/bin/clang++-18}
 jobs=${JOBS:-4}
@@ -109,4 +113,10 @@ if [[ -n $renderer ]]; then source "$renderer/interactive/build.sh"; fi
     -I"$shared" -I"$shared/touch" -I"$shared/touch/gt3" -I"$chdr/include" \
     "$src/driver.cpp" "$work/chdr.o" "$shared"/touch/gt3/input/*.cpp "$shared"/touch/gt3/base/*.cpp "${libs[@]}" "$work/native/libps2runtime.a" \
     "$work/wgpu/lib/libwgpu_native.a" -laaudio -landroid -llog -ldl -o "$work/libdriver.so"
+if [[ $native == 1 ]]; then
+    mv "$work/libdriver.so" "$out/"
+    cd "$out"
+    sha256sum libdriver.so
+    exit
+fi
 source "$src/package.sh"

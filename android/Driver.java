@@ -4,8 +4,11 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.*;
@@ -21,6 +24,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
     private static native String boot(int fd, String card, boolean vulkan, boolean racing, boolean skip, boolean half);
     private static native void state(int mode);
     private static native void screen(Surface surface);
+    private static native void note(String phone);
     private static native void input(int buttons, int steer, int left, int right, int brake, int gas);
     private static final String[] STEERING = {"drag", "tilt", "buttons"};
 
@@ -136,8 +140,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setGravity(Gravity.CENTER);
-        message = label(getTitle() + " · " + BuildDisc.MODE + "\n" +
-                        BuildDisc.ID + " · 1.02 · Local PS2 disc image\nExperimental build. Slowdowns and audio gaps are expected.");
+        message = label(getTitle() + "\n" + BuildDisc.ABOUT);
         message.setPadding(dp(12), dp(8), dp(12), dp(8));
         menu.addView(message);
         LinearLayout options = new LinearLayout(this), pictures = new LinearLayout(this);
@@ -171,9 +174,55 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
             if (disc.isFile()) button("Play installed disc", v -> start(Uri.fromFile(disc)));
             if (BuildDisc.BENCH && disc.isFile()) root.post(() -> start(Uri.fromFile(disc)));
         }
+        if (report().isFile()) button("Test report", v -> showReport());
         ScrollView scroll = new ScrollView(this);
         scroll.addView(menu);
         root.addView(scroll, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+    }
+    private File report() { return new File(getFilesDir(), "report.txt"); }
+    /** The first lines of the report. No names, accounts, file names or times of day. */
+    private void beginReport(boolean gpu, boolean fewer, boolean cool) {
+        Display screen = getWindowManager().getDefaultDisplay();
+        StringBuilder rates = new StringBuilder();
+        for (Display.Mode m : screen.getSupportedModes())
+            rates.append(' ').append(m.getPhysicalWidth()).append('x').append(m.getPhysicalHeight()).append('@').append(Math.round(m.getRefreshRate()));
+        String chip = Build.VERSION.SDK_INT >= 31 ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : Build.HARDWARE;
+        String text = getTitle() + " " + BuildDisc.VERSION + "\nPhone: " + Build.MANUFACTURER + " " + Build.MODEL + ", " + chip +
+                ", Android " + Build.VERSION.RELEASE + "\nScreen modes:" + rates + "\nOptions: Vulkan " + gpu + ", skip pictures " + fewer +
+                ", half the pictures " + cool + ", power saving " + ((PowerManager)getSystemService(POWER_SERVICE)).isPowerSaveMode() +
+                ", game mode " + gameMode() + "\n";
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(report())) { out.write(text.getBytes("UTF-8")); }
+        catch (IOException e) { /* the game matters more */ }
+    }
+    /** 1 standard, 2 performance, 3 battery; 0 where the phone has none. */
+    private int gameMode() {
+        if (Build.VERSION.SDK_INT < 31) return 0;
+        android.app.GameManager games = getSystemService(android.app.GameManager.class);
+        return games == null ? 0 : games.getGameMode();
+    }
+    /** Battery and heat for the rows that the game writes every ten seconds. */
+    private void tellPhone() {
+        if (!running) return;
+        Intent battery = registerReceiver(null, new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        String text = "battery " + (battery == null ? "?" : battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f) + " C";
+        PowerManager power = (PowerManager)getSystemService(POWER_SERVICE);
+        if (Build.VERSION.SDK_INT >= 29) text += " heat " + power.getCurrentThermalStatus();
+        if (Build.VERSION.SDK_INT >= 30) text += String.format(java.util.Locale.ROOT, " %.2f", power.getThermalHeadroom(0));
+        note(text + " screen " + Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()) + " Hz");
+        controls.postDelayed(this::tellPhone, 10000);
+    }
+    private void showReport() {
+        String text;
+        try { text = new String(java.nio.file.Files.readAllBytes(report().toPath()), "UTF-8"); }
+        catch (IOException e) { return; }
+        // Why the last session ended, in Android's own numbers: 4 and 5 are crashes, 3 is low memory, 6 is a hang.
+        if (Build.VERSION.SDK_INT >= 30)
+            for (android.app.ApplicationExitInfo e : getSystemService(android.app.ActivityManager.class).getHistoricalProcessExitReasons(null, 0, 1))
+                text += "Last exit: reason " + e.getReason() + ", status " + e.getStatus() + "\n";
+        String whole = text;
+        new android.app.AlertDialog.Builder(this).setTitle("Test report").setMessage(whole).setNegativeButton("Close", null)
+                .setPositiveButton("Share", (d, w) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain").putExtra(Intent.EXTRA_TEXT, whole), null))).show();
     }
     /** The name of the disc chosen last time, or null when it is gone or may not be read any more. */
     private String remembered(String disc) {
@@ -207,6 +256,8 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         fullscreen();
         controls.begin(STEERING[getPreferences(MODE_PRIVATE).getInt("steering", 0)]);
         update();
+        beginReport(gpu, fewer, cool);
+        tellPhone();
         new Thread(null, () -> {
             String reason;
             try (ParcelFileDescriptor file = getContentResolver().openFileDescriptor(uri, "r")) {
@@ -226,6 +277,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
                 menu.removeAllViews();
                 message.setText(result);
                 menu.addView(message);
+                button("Test report", v -> showReport());
                 button("Close", v -> finish());
                 menu.setVisibility(View.VISIBLE);
             });

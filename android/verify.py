@@ -34,10 +34,10 @@ def verify(apk, abi, flavor, renderer="", vectors=""):
     symbols = subprocess.check_output(["llvm-nm", "-D", "--defined-only", "libdriver.so"], text=True)
     methods = set(re.findall(r"Java_org_pipeknight_mobile_Driver_(\w+)", symbols))
     touch = set(re.findall(r"Java_org_pipeknight_mobile_TouchView_(\w+)", symbols))
-    if methods != {"boot", "screen", "state", "input"} or touch != {"configure", "area", "event", "tilt", "widgets"}:
+    if methods != {"boot", "screen", "state", "input", "note"} or touch != {"configure", "area", "event", "tilt", "widgets"}:
         raise ValueError(f"Unexpected JNI entry points: {methods} {touch}")
     translated = "register_generated_code" in symbols
-    if translated != (flavor in ("personal", "bench")):
+    if translated != (flavor in ("personal", "bench", "release")):
         raise ValueError("Wrong translation mode")
     if ("ordered_draw" in symbols) != (renderer == "ordered"):
         raise ValueError("Wrong Vulkan renderer")

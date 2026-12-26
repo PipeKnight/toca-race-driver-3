@@ -29,6 +29,11 @@ void register_leaf_vu();
 #ifdef BENCH
 #include "bench/bench.hpp"
 #define TUNE(thread) bench::tune(thread)
+#else
+#include "report.hpp"
+#define TUNE(name) report::thread(name)
+namespace ps2::vu { extern std::uint64_t g_vu0_interpreted; }
+extern "C" std::uint64_t ps2_ee_interpreted;       // prepare.py
 #endif
 
 namespace {
@@ -185,10 +190,30 @@ struct Audio {
     }
 };
 
+#ifndef BENCH
+report::Counts counts(const Audio &audio) {
+    report::Counts now;
+    now.frames = audio.frames;
+    now.missed = audio.missed;
+    now.xruns = uint64_t(std::max(0, AAudioStream_getXRunCount(audio.stream)));
+#ifdef ORDERED_RENDERER
+    now.left = frame_drop::dropped;
+    now.pictures = frame_drop::pictures;
+#endif
+    now.vu1 = ps2::vu1_interpreted_calls();
+    now.vu0 = ps2::vu::g_vu0_interpreted;
+    now.ee = ps2_ee_interpreted;
+    return now;
+}
+#endif
+
 std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, bool vulkan, bool racing,
                  bool skip, bool half) {
 #ifdef BENCH
     fd = bench::read(card, fd);
+#else
+    report::open(card.substr(0, card.rfind('/')) + "/report.txt");
+    report::header();
 #endif
     if (auto wrong = disc::open(fd); !wrong.empty()) return wrong;
     std::string path, why;
@@ -247,6 +272,10 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     uint32_t entry;
     if (!ps2::load_elf(elf, entry)) return "Cannot load the boot program.";
     ps2::boot(entry, {path});
+    // The runtime would go on with its software renderer: a few pictures a second, and nothing tells the player why.
+    if (vulkan && gpu::mode() != gpu::Mode::primary)
+        return "This phone's graphics driver did not start the Vulkan renderer. Please send the test report. "
+               "Without Vulkan the game is far too slow to play.";
     ps2::set_pad_connected(0, true);
     Audio audio;
     if (audio.prime <= 0) return "Cannot open 48 kHz stereo audio. Check the output device and reopen.";
@@ -262,8 +291,22 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 #endif
     Render render(true);
 #endif
+#ifndef BENCH
+    report::say("Sound: %d frames ready before the start, buffer %d of %d, burst %d", audio.prime,
+                AAudioStream_getBufferSizeInFrames(audio.stream), AAudioStream_getBufferCapacityInFrames(audio.stream),
+                AAudioStream_getFramesPerBurst(audio.stream));
+    report::Session session(PAL_DISC ? 50 : 60);
+#ifdef ORDERED_RENDERER
+    if (render.worker.joinable() && render.vectors.joinable()) {
+        session.vectors = render.vectors.native_handle();
+        session.drawing = render.worker.native_handle();
+        session.threads = true;
+    }
+#endif
+#endif
     auto next = Clock::now();
     options.on_vblank = [&] {
+        const bool held = !active && !stopping;
         while (!active && !stopping) {
             if (!audio.pause()) { ps2::halt("Cannot pause the audio device. Reopen to reconnect."); return; }
             std::this_thread::sleep_for(20ms);
@@ -290,6 +333,9 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
         std::this_thread::sleep_until(next);
 #ifdef BENCH
         bench::slept();
+#else
+        if (held) session.reset(counts(audio));
+        else session.field(counts(audio), std::chrono::duration<double, std::milli>(std::max(next - now, Clock::duration{}) + waited).count());
 #endif
     };
     ps2::run();
@@ -297,6 +343,9 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     options.on_vblank = {};
     gpu::drop_android_surface();
     ps2::flush_memory_card(true);
+#ifndef BENCH
+    session.end(counts(audio), ps2::halt_reason());
+#endif
     __android_log_print(ANDROID_LOG_INFO, "Driver", "Session ended after %llu fields; card flush returned: %s",
                         (unsigned long long)ps2::frames_run(), ps2::halt_reason().c_str());
     return ps2::halt_reason();
@@ -324,6 +373,14 @@ JNI(void) Java_org_pipeknight_mobile_Driver_screen(JNIEnv *env, jclass, jobject 
     if (window) ANativeWindow_release(window);
     window = target ? ANativeWindow_fromSurface(env, target) : nullptr;
     changed = true;
+}
+JNI(void) Java_org_pipeknight_mobile_Driver_note(JNIEnv *env, jclass, jstring text) {
+#ifndef BENCH
+    if (auto chars = env->GetStringUTFChars(text, nullptr)) {
+        report::note(chars);
+        env->ReleaseStringUTFChars(text, chars);
+    }
+#endif
 }
 JNI(void) Java_org_pipeknight_mobile_Driver_state(JNIEnv *, jclass, jint mode) {
     if (mode == 2) stopping = true;
