@@ -73,8 +73,16 @@ adb install "$apk"
 launch
 adb shell input keyevent BACK
 launch
+# The look of the touch buttons is kept between starts.
+chosen() { grep -Eq "text=\"$1\"[^>]* checked=\"true\"" "$ANDROID_AVD_HOME/ui.xml"; }
+chosen outlines
+tap icons
+snapshot
+chosen icons
+adb shell am force-stop "$app"
 adb install -r "$apk"
 launch
+chosen icons
 # Use the same scoped-storage picker as a player. The shell cannot populate
 # another application's external files directory on stock Android 11.
 echo "Not a DVD" > "$ANDROID_AVD_HOME/invalid.iso"
@@ -112,4 +120,4 @@ tap Close 'Cannot read the PS2 boot program'
 tap Close
 timeout 20 adb shell "while pidof '$app' >/dev/null; do sleep 0.2; done"
 launch
-echo "Android 11: launch, Back, reinstall, document picker, invalid ISO, test report and restart passed"
+echo "Android 11: launch, Back, button look, reinstall, document picker, invalid ISO, test report and restart passed"

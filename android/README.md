@@ -21,6 +21,7 @@ Extracted folders and other revisions are not supported here.
    the race controls and the menu buttons; the pause button also brings up the menu buttons. In a race
    drag a thumb on the left half to steer and slide up a pedal for more pressure. A quick tap on a pedal
    is full pressure. **Touch steering** on the start screen changes to tilt or to two buttons.
+   **Buttons** on the start screen changes their look between outlines and icons; the app remembers it.
    Using a controller hides the controls. It defaults to classic L2/R2. **Racing triggers** sends
    analog LT/RT to Square/Cross while retaining the face buttons.
 4. **Skip pictures to keep speed** leaves out whole pictures while the graphics chip is behind, so that
