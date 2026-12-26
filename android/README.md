@@ -76,7 +76,8 @@ sources and objects on exit. Removing `local/android-build/cache` only removes d
 ## Accelerated builds
 
 Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/53e68557389db0e2dc4a68f0dfbc9110dd4801ca/android/interactive)
-from the revision pinned in the workflow. With Python 3.11+ and the same toolchain:
+from the revision pinned in the workflow. `touch/TouchView.java`, the
+drawing of the touch buttons, comes from a newer one, which the workflow names too. With Python 3.11+ and the same toolchain:
 
 ```sh
 renderer=../wrc-rally-evolved/android

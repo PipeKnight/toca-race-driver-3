@@ -35,6 +35,10 @@ jobs:
           sparse-checkout: android
           path: local/android-renderer
           persist-credentials: false
+      - name: Take the newer drawing of the touch buttons
+        run: |
+          git -C local/android-renderer fetch --depth 1 origin aae663fe12a7f01f2ed183ec2dcd183f996aaa88
+          git -C local/android-renderer checkout FETCH_HEAD -- android/touch/TouchView.java
       - name: Check both pad layouts and build the emulator preview
         env:
           CHECK_PAD: '1'
@@ -75,6 +79,10 @@ jobs:
           sparse-checkout: android
           path: local/android-renderer
           persist-credentials: false
+      - name: Take the newer drawing of the touch buttons
+        run: |
+          git -C local/android-renderer fetch --depth 1 origin aae663fe12a7f01f2ed183ec2dcd183f996aaa88
+          git -C local/android-renderer checkout FETCH_HEAD -- android/touch/TouchView.java
       - name: Link private translations and verify the local APK
         run: |
           source android/game.env
