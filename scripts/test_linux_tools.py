@@ -33,7 +33,7 @@ class LinuxToolsTest(unittest.TestCase):
         # As in AppRun. Only the checksums of the four real programs are left out.
         start = """set -euo pipefail
 source "$1/LinuxPortableTools.sh"; support=$1 setup=$2
-linux_sdk_core() { :; }; fail() { shift; echo "$*"; exit 3; }; progress() { :; }
+linux_sdk_core() { :; }; die() { fail "$@"; }; fail() { shift; echo "$*"; exit 3; }; progress() { :; }
 """
         run = subprocess.run(["bash", "-c", start + script, "bash", SCRIPTS, self.root], capture_output=True, text=True,
                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
@@ -57,6 +57,20 @@ install_linux_sdk; use; state; use; state
 """)
         self.assertEqual([line for line in said if "/" not in line], ["accepted"] * 2 + ["refused"] + ["accepted"] * 2)
         self.assertEqual(sum(str(self.root) in line for line in said), 4)  # Python did read the start-up file
+
+    def test_names_without_binutils(self):
+        said = self.bash("""
+linux_sdk_valid() { :; }
+export TOCA_LINUX_TOOLS=portable; prepare=0
+mkdir "$setup/linux-tools-$(sha256sum < "$support/linux-sdk.explicit" | cut -c1-16)"
+( select_linux_tools )
+folder=$(echo "$setup"/linux-tools-*/bin-*)
+rm "$folder"/{ar,ranlib,nm,strip,objcopy,objdump,readelf}  # as earlier versions made it
+( select_linux_tools )
+for name in ar ranlib nm strip objcopy objdump readelf; do readlink "$folder/$name"; done
+""")
+        names = "ar ranlib nm strip objcopy objdump readelf".split()
+        self.assertEqual(said[-7:], ["../sdk/bin/x86_64-conda-linux-gnu-" + name for name in names])
 
 
 if __name__ == "__main__":
