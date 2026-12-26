@@ -5,10 +5,10 @@
     GameArchive = 'RDH'
     GamePrefix = 'toca'
     Backend = @{
-        File = 'ps2-native-recomp-6753caa7e348e86d3a47f1337602522bc476d17e.zip'
+        File = 'ps2-native-recomp-ead305f033643cf9d3239cf90acc2fb676a5052e.zip'
         Repository = 'PipeKnight/ps2nr'
-        SHA256 = '844579F52964B9D7B4CF57353C234145CCD92D946A039B3401D9B848D2ABCFF8'
-        Directory = 'ps2-native-recomp-6753caa7e348e86d3a47f1337602522bc476d17e'
+        SHA256 = 'DFD1A339CC0DAF5FCD40B54C83E05F8AA28798E4EB9E336ECE203447EA43257F'
+        Directory = 'ps2-native-recomp-ead305f033643cf9d3239cf90acc2fb676a5052e'
     }
     Chd = @{
         File = 'libchdr-v0.3.0.tar.gz'

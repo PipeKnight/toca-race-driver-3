@@ -18,7 +18,7 @@ The launcher attaches a dedicated virtual memory card in slot 1. On first launch
 
 For a session without a card, pass `-NoSave`, choose **Continue** in the memory card prompt, then choose **Continue** and **Yes** in the profile screen.
 
-The developer build and its runtime data live under `.tools/ps2-native-recomp-6753caa7e348e86d3a47f1337602522bc476d17e/`. The image is needed on each launch. The launcher can be called from a different working directory with its absolute script path. A relative disc path is resolved against the current directory. `-Iso` remains an alias for `-Disc`.
+The developer build and its runtime data live under `.tools/ps2-native-recomp-ead305f033643cf9d3239cf90acc2fb676a5052e/`. The image is needed on each launch. The launcher can be called from a different working directory with its absolute script path. A relative disc path is resolved against the current directory. `-Iso` remains an alias for `-Disc`.
 
 The launcher checks the supplied input against the [reference sizes and SHA-256 digests](ps2-disc-and-archives.md#reference-disc) before creating runtime files or starting the game. It streams decoded DVD bytes for a CHD and reads sectors directly from the CHD during play. For a directory, it verifies a virtual DVD that combines the original file data and sector locations with generated volume metadata. The launcher keeps ISO and CHD source handles open for shared read access until the runner exits. On Windows the native directory reader opens the required files for shared read access and denies write access while it holds them. The launcher returns exit code 2 for an unreadable, unsupported, or different source. CHD support requires a [build with libchdr](#enable-dvd-chd-reading).
 
@@ -38,7 +38,7 @@ Use a fresh directory and the ps2nr checkout described in the README. Apply the 
 py -3 scripts/ps2nr_sdk.py .tools/downloads/backend.zip
 if ($LASTEXITCODE) { throw 'SDK verification failed' }
 tar.exe -xf .tools/downloads/backend.zip -C .tools
-Set-Location .tools/ps2-native-recomp-6753caa7e348e86d3a47f1337602522bc476d17e
+Set-Location .tools/ps2-native-recomp-ead305f033643cf9d3239cf90acc2fb676a5052e
 git apply --no-index --whitespace=nowarn reference.diff
 $iso = 'C:/path/to/your copy.iso'
 $env:TEMP = (New-Item -ItemType Directory -Path temp -Force).FullName
@@ -103,7 +103,7 @@ Use `-DPS2_EMBED_COMPILER_PATH:BOOL=OFF` when configuring the runtime CMake buil
 
 ## Reproduce the race check
 
-Run the following from `.tools/ps2-native-recomp-6753caa7e348e86d3a47f1337602522bc476d17e/` in the configured build shell. This uses a fixed set of guest controller inputs and captures selected frames. It uses the disc directly and does not attach a memory card.
+Run the following from `.tools/ps2-native-recomp-ead305f033643cf9d3239cf90acc2fb676a5052e/` in the configured build shell. This uses a fixed set of guest controller inputs and captures selected frames. It uses the disc directly and does not attach a memory card.
 
 ```powershell
 $env:PS2_EE_LIVE = '1'
