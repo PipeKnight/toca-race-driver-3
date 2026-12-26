@@ -41,6 +41,8 @@ def verify(apk, abi, flavor, renderer="", vectors=""):
         raise ValueError("Wrong translation mode")
     if ("ordered_draw" in symbols) != (renderer == "ordered"):
         raise ValueError("Wrong Vulkan renderer")
+    if renderer == "ordered" and "_ZN10frame_drop9configureEj" not in symbols:
+        raise ValueError("The options for leaving out pictures do not reach the renderer")
     if vectors:
         expected = {"RD2": "register_leaf_vu", "RDH": "register_mobile_vu"}[vectors]
         if not translated or not renderer or abi != "arm64-v8a" or expected not in symbols:

@@ -23,6 +23,7 @@ void register_mobile_vu();
 void register_leaf_vu();
 #endif
 #ifdef ORDERED_RENDERER
+#include "frame_drop.hpp"     // here, not first inside the namespace below: the renderer reads the same variables
 #include "ordered_strip.hpp"
 #endif
 
