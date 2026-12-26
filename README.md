@@ -14,6 +14,8 @@ After a save, the copy of the memory card is prepared over several frames instea
 
 The Windows, Linux and macOS packages now carry the same icon as the Quiver page.
 
+On Linux, setup can use build tools that the launcher downloads itself. A game set up with them did not start from RecompLauncher and asked to repair the tools. It now starts, and the setup after this update repairs an affected folder.
+
 Setup runs once more after this update. Your disc and saves stay in place.
 
 ## Changes in v1.0.27

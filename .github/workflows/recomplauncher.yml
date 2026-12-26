@@ -32,6 +32,8 @@ jobs:
           New-Item -ItemType Directory -Force build/ci | Out-Null
           python -B -m unittest discover -s scripts -p 'test_game_disc.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p 'test_linux_tools.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_setup_repair.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Invoke-WebRequest 'https://recomplauncher.com/schema/recomplauncher.json' -OutFile build/ci/schema.json
