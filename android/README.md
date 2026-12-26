@@ -99,9 +99,10 @@ of **both** games before publishing either one. CI previews exercise the interpr
 - [ ] Check the packaged entry point, wrong-disc handling, restart, save reload and signed update.
 - [ ] Test steering, partial brake and throttle with both controller layouts on ARM64.
 - [ ] Pass three consecutive audible one-minute races before testing the long grid.
-- [ ] Pass three cold and three warm 20-minute races at 99.9–100.1% overall speed,
+- [ ] Pass two 20-minute races, one from a cold phone and one from a warm one, at 99.9–100.1% overall speed,
       99–101% each minute, at most 0.1% clock drift, with no audio underruns, audible gaps
       or unexplained pauses over 100 ms. Keep evidence for the exact APK tested.
+      (Owner's decision of 26 December 2026; before that, three cold and three warm races.)
 
 ## Credits
 
