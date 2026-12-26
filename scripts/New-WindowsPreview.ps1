@@ -24,7 +24,10 @@ foreach ($source in $sources.Backend, $sources.Chd, $tools.python) {
     if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
         $download = "$archive.$([Guid]::NewGuid().ToString('N')).part"
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri $source.Url -OutFile $download
+            if ($source.File -eq $sources.Backend.File) {
+                & py -3 (Join-Path $PSScriptRoot 'ps2nr_sdk.py') $download
+                if ($LASTEXITCODE) { throw 'ps2nr SDK export failed.' }
+            } else { Invoke-WebRequest -UseBasicParsing -Uri $source.Url -OutFile $download }
             if ((Get-FileHash -LiteralPath $download).Hash -ne $source.SHA256) {
                 throw "Downloaded source checksum mismatch for $($source.File)."
             }
@@ -75,7 +78,7 @@ try {
         reference_serial = $sources.ReferenceSerial
         reference_elf = $sources.ReferenceElf
         reference_layout = $sources.ReferenceLayout
-        reference_key = Get-BackendKey ($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches)
+        reference_key = 'ref-' + (Get-BackendKey @())
         generic_key = Get-BackendKey ($sources.Patches + $sources.SetupPatches)
         backend_source = $sources.Backend
         chd_source = $sources.Chd

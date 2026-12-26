@@ -138,6 +138,9 @@ def prepare_backend(setup, backend, config, reference):
         for patch in patches:
             subprocess.run([git, "apply", "--no-index", SUPPORT / "patches" / patch],
                            cwd=backend_source, env=env, check=True)
+        if reference:
+            subprocess.run([git, "apply", "--no-index", "--whitespace=nowarn", "reference.diff"],
+                           cwd=backend_source, env=env, check=True)
         backend_source.rename(backend)
 
 

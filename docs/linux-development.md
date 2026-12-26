@@ -1,6 +1,6 @@
 # Native Linux developer build
 
-Build the x86-64 runner from a local copy of the North American PS2 disc `SLUS-21182` v1.02. The setup below uses Ubuntu 24.04 and the patch order of the [Windows preview](windows-preview.md). It reads the original ISO in place and creates the boot ELF and translated code in the local build directory.
+Build the x86-64 runner from a local copy of the North American PS2 disc `SLUS-21182` v1.02. The setup below uses Ubuntu 24.04 and the ps2nr SDK from the [Windows preview](windows-preview.md). It reads the original ISO in place and creates the boot ELF and translated code in the local build directory.
 
 ## Dependencies
 
@@ -12,9 +12,9 @@ sudo apt-get install --no-install-recommends clang-18 cmake ninja-build libsdl2-
 
 ## Build from the ISO
 
-Download the `Backend` ZIP and `Chd` tarball identified in the [source manifest](../scripts/WindowsPreviewSources.psd1). Verify both SHA-256 hashes before extraction. Put the archives in `.tools/downloads` under the project directory. Set `disc` to the absolute path to your own ISO. Compare its SHA-256 with the [disc requirements](ps2-disc-and-archives.md#reference-disc).
+Export the `Backend` ZIP locally and download the `Chd` tarball identified in the [source manifest](../scripts/WindowsPreviewSources.psd1). Verify both SHA-256 hashes before extraction. Put the archives in `.tools/downloads` under the project directory. Set `disc` to the absolute path to your own ISO. Compare its SHA-256 with the [disc requirements](ps2-disc-and-archives.md#reference-disc).
 
-Run these commands from the project directory with a fresh build folder. Normalize line endings in the upstream ZIP's source files before applying the project patches. Under WSL, placing `work` in a persistent directory on the Linux filesystem avoids the slow archive and link steps observed under `/mnt/c` and keeps the runner after WSL restarts. The ISO can stay on its mounted Windows drive.
+Run these commands from the project directory with a fresh build folder. Under WSL, placing `work` in a persistent directory on the Linux filesystem avoids the slow archive and link steps observed under `/mnt/c` and keeps the runner after WSL restarts. The ISO can stay on its mounted Windows drive.
 
 ```sh
 repo=$(pwd)
@@ -22,18 +22,11 @@ disc='/absolute/path/to/TOCA Race Driver 3.iso'
 work="$repo/local/linux-dev"
 mkdir -p "$(dirname "$work")"
 mkdir "$work" || exit 1
-unzip -q .tools/downloads/ps2-native-recomp-v0.0.5.zip -d "$work"
-cd "$work/ps2-native-recomp-0.0.5"
-find . -type f \( -name CMakeLists.txt -o -name '*.c' -o -name '*.h' -o \
-    -name '*.cpp' -o -name '*.hpp' -o -name '*.inc' -o -name '*.sh' \) \
-    -exec sed -i 's/\r$//' {} +
+python3 scripts/ps2nr_sdk.py "$work/backend.zip"
+unzip -q "$work/backend.zip" -d "$work"
+cd "$work/ps2-native-recomp-e5728d994ca47bf59c842d82a982723facb08b56"
 tar -xf "$repo/.tools/downloads/libchdr-v0.3.0.tar.gz"
-
-for patch in toca-reflections gs-upload-cache-overlap spu2-envx-preview \
-    spu2-checkpoint-blocks dvd-chd dvd-chd-setup dvd-folder windows-portable windows-build-paths; do
-    GIT_CEILING_DIRECTORIES="$work" git apply --no-index \
-        "$repo/patches/ps2-native-recomp-v0.0.5-$patch.patch" </dev/null || exit 1
-done
+git apply --no-index --whitespace=nowarn reference.diff
 
 CXX=clang++-18 PS2_PORT_DIRECT_ISO=1 \
     PS2_LIBCHDR_DIR="$PWD/libchdr-93d8c239ff0d4e8d7722985992649fce12d2463b" \

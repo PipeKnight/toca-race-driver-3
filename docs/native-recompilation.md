@@ -1,6 +1,6 @@
 # Native recompilation on Windows 11
 
-The developer build for the North American PS2 release `SLUS-21182` v1.02 translates the Emotion Engine executable from a local disc image. The Windows runner boots that image directly and reads its resources at runtime. It uses [ps2-native-recomp v0.0.5](https://github.com/exoteric33/ps2-native-recomp/releases/tag/v0.0.5) and runs without PCSX2 or a BIOS file.
+The developer build for the North American PS2 release `SLUS-21182` v1.02 translates the Emotion Engine executable from a local disc image. The Windows runner boots that image directly and reads its resources at runtime. It uses the ps2nr SDK described in the [README](../README.md) and runs without PCSX2 or a BIOS file.
 
 ## Launch the local build
 
@@ -18,7 +18,7 @@ The launcher attaches a dedicated virtual memory card in slot 1. On first launch
 
 For a session without a card, pass `-NoSave`, choose **Continue** in the memory card prompt, then choose **Continue** and **Yes** in the profile screen.
 
-The developer build and its runtime data live under `.tools/ps2-native-recomp-0.0.5/`. The image is needed on each launch. The launcher can be called from a different working directory with its absolute script path. A relative disc path is resolved against the current directory. `-Iso` remains an alias for `-Disc`.
+The developer build and its runtime data live under `.tools/ps2-native-recomp-e5728d994ca47bf59c842d82a982723facb08b56/`. The image is needed on each launch. The launcher can be called from a different working directory with its absolute script path. A relative disc path is resolved against the current directory. `-Iso` remains an alias for `-Disc`.
 
 The launcher checks the supplied input against the [reference sizes and SHA-256 digests](ps2-disc-and-archives.md#reference-disc) before creating runtime files or starting the game. It streams decoded DVD bytes for a CHD and reads sectors directly from the CHD during play. For a directory, it verifies a virtual DVD that combines the original file data and sector locations with generated volume metadata. The launcher keeps ISO and CHD source handles open for shared read access until the runner exits. On Windows the native directory reader opens the required files for shared read access and denies write access while it holds them. The launcher returns exit code 2 for an unreadable, unsupported, or different source. CHD support requires a [build with libchdr](#enable-dvd-chd-reading).
 
@@ -32,13 +32,14 @@ The launcher uses the prepared directory for its working directory, virtual memo
 
 ## Rebuild from your own ISO
 
-Use a dedicated PowerShell session for the build. Download the [pinned upstream ZIP](https://github.com/exoteric33/ps2-native-recomp/releases/download/v0.0.5/ps2-native-recomp-v0.0.5.zip) under `.tools/downloads/` and verify SHA-256 `cc2c7478463a967a80d058feac9359efce74683aee8805e5e8fa4ad1c8c84cd0` before extraction. The upstream portable setup downloads and verifies its Windows toolchain and graphics dependencies. It takes about 1.3 GB for the unpacked toolchain, plus dependencies, build outputs, and caches.
+Use a fresh directory and the ps2nr checkout described in the README. Apply the bundled reference changes only for the matching US layout. The launcher selects these changes automatically.
 
 ```powershell
-tar.exe -xf .tools\downloads\ps2-native-recomp-v0.0.5.zip -C .tools
-Set-Location .tools\ps2-native-recomp-0.0.5
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-toca-reflections.patch
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-gs-upload-cache-overlap.patch
+py -3 scripts/ps2nr_sdk.py .tools/downloads/backend.zip
+if ($LASTEXITCODE) { throw 'SDK verification failed' }
+tar.exe -xf .tools/downloads/backend.zip -C .tools
+Set-Location .tools/ps2-native-recomp-e5728d994ca47bf59c842d82a982723facb08b56
+git apply --no-index --whitespace=nowarn reference.diff
 $iso = 'C:/path/to/your copy.iso'
 $env:TEMP = (New-Item -ItemType Directory -Path temp -Force).FullName
 $env:TMP = $env:TEMP
@@ -53,10 +54,9 @@ For this revision, the extracted `games/toca-slus-21182/disc/SLUS_211.82` must h
 
 ### Enable DVD CHD reading
 
-Download the [pinned libchdr source archive](https://codeload.github.com/rtissera/libchdr/tar.gz/93d8c239ff0d4e8d7722985992649fce12d2463b) to `.tools/downloads/libchdr-v0.3.0.tar.gz`. Verify SHA-256 `f38fb1b3e907c8927271a57ad6e3c02347eaa2d5803f910880b4b3c3021b3657` and extract it into `.tools`. To add CHD support to an existing ISO build, run the following from the backend directory in the configured build shell. Apply the patch once per source checkout.
+Download the [pinned libchdr source archive](https://codeload.github.com/rtissera/libchdr/tar.gz/93d8c239ff0d4e8d7722985992649fce12d2463b) to `.tools/downloads/libchdr-v0.3.0.tar.gz`. Verify SHA-256 `f38fb1b3e907c8927271a57ad6e3c02347eaa2d5803f910880b4b3c3021b3657` and extract it into `.tools`. To add CHD support to an existing ISO build, run the following from the backend directory in the configured build shell.
 
 ```powershell
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-dvd-chd.patch
 $libchdr = (Resolve-Path '../libchdr-93d8c239ff0d4e8d7722985992649fce12d2463b').Path
 $clang = (Resolve-Path 'tools/portable/llvm-mingw/bin/clang.exe').Path
 $native = 'build/native-toca-slus-21182'
@@ -74,11 +74,9 @@ The tested input is a standalone CHDv5 DVD with 2,048-byte sectors, created with
 
 ### Build directly from your DVD CHD
 
-Unpack and verify the same backend and libchdr sources, then follow the [Windows build setup](#rebuild-from-your-own-iso) through loading the portable tools. From the backend directory, apply the DVD CHD runtime patch if it is still pending, then apply the setup patch once. Use the following build command in place of the ISO command.
+Unpack and verify the same backend and libchdr sources, then follow the [Windows build setup](#rebuild-from-your-own-iso) through loading the portable tools. Use the following build command in place of the ISO command.
 
 ```powershell
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-dvd-chd.patch
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-dvd-chd-setup.patch
 $env:PS2_LIBCHDR_DIR = (Resolve-Path '../libchdr-93d8c239ff0d4e8d7722985992649fce12d2463b').Path.Replace('\', '/')
 $disc = 'C:/path/to/your copy.chd'
 $digest = '08c1f20904bb99067588f0aff8637f0e97cbd46d2570f4a0247245e32e5ddf29'
@@ -94,7 +92,6 @@ Keep the original filenames and subdirectories. The source directory must contai
 Use the [Windows build setup](#rebuild-from-your-own-iso) through loading the portable tools. Apply the DVD runtime and setup patches in the order shown in [Build directly from your DVD CHD](#build-directly-from-your-dvd-chd), then apply the directory patch from the backend directory. Use the following build command in place of the ISO command.
 
 ```powershell
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-dvd-folder.patch
 $disc = 'C:/path/to/extracted disc files'
 $digest = '437b2dd9d69f92487c996f783316170ea1d1e3700407d982f40f63c2dc8bd3ed'
 bash scripts/port.sh toca-slus-21182 $disc --native-only --no-explore --dvd-sha256 $digest
@@ -106,7 +103,7 @@ Use `-DPS2_EMBED_COMPILER_PATH:BOOL=OFF` when configuring the runtime CMake buil
 
 ## Reproduce the race check
 
-Run the following from `.tools/ps2-native-recomp-0.0.5/` in the configured build shell. This uses a fixed set of guest controller inputs and captures selected frames. It uses the disc directly and does not attach a memory card.
+Run the following from `.tools/ps2-native-recomp-e5728d994ca47bf59c842d82a982723facb08b56/` in the configured build shell. This uses a fixed set of guest controller inputs and captures selected frames. It uses the disc directly and does not attach a memory card.
 
 ```powershell
 $env:PS2_EE_LIVE = '1'
@@ -305,7 +302,6 @@ Both windowed runners also reached frame 8700 from the same checkpoint and deliv
 To build the candidate in a separate backend checkout, apply the timing patch after the reflection patch in the [ISO build procedure](#rebuild-from-your-own-iso). Use a fresh build directory. This changes the SPU2 update interval for all voices, input DMA, and reverb. Keep the regular build available for matched tests until the audio and performance checks pass.
 
 ```powershell
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-spu2-envelope-timing.patch
 ```
 
 For the cold replay case, attach a copied card with the saved Sprintcar Stage 2 replay and pass `--rtc 1763726400 --frames 8200 --no-record`. From the prepared backend, use the following guest inputs with `--disc`, `--game-dir`, and `--memcard`. Set `PS2_GPU_BACKEND=dx12`, `PS2_TOCA_EFU_TIMING=1`, and `PS2_TTY_FRAME=1` for the same diagnostic configuration. Set `PS2_DUMP_AUDIO` to a new WAV path to capture the chip's stereo output.
@@ -362,7 +358,6 @@ The eight-sample candidate removed all seven stream-buffer warnings across the m
 The first `spu2-envx-preview` experiment retained the 32-sample mixer tick and projected `ENVX` from the key-on time until the mixer took over. Its key-on timestamps reset when loading a checkpoint. The current patch keeps a separate register-visible envelope during that interval. Before a parameter write, it advances the envelope using the previous parameters so the write applies to subsequent samples. It serializes the transient envelope and time in version 10 checkpoints. The runner still loads versions 4–9, initializing their transient envelope to empty. Version 10 checkpoints require a runner that supports the new format. The patch is experimental. Apply it to the original SPU2 source from the pinned backend, alongside the reflection patch.
 
 ```powershell
-git apply --no-index ..\..\patches\ps2-native-recomp-v0.0.5-spu2-envx-preview.patch
 ```
 
 The narrow experiment loaded the Sprintcar replay from a copied card without stream-buffer warnings through frame 7300. Both Clio rounds reached their finishes with the recorded inputs and zero stream-buffer warnings over about 325 seconds of captured emulated audio. Frames 5000, 8200, and 10600 at Brands Hatch and frames 3460, 7300, and 10600 at Silverstone were byte-identical to the corresponding regular-runner captures. The chained input checkpoints first differed at 10260 and 6150 respectively, near the regular runner's first stream allocation warnings at 10277 and 6187. Later captures differed while showing the same progression to the finish. The card hashes in the narrow runs matched their baseline copies and both card checks passed. See the `*-clio-envx/` logs and frames under `local/audio-continuity-qa/`.
@@ -611,4 +606,4 @@ The stock Clio on Road America Rain also shows a partial rim. Five matched captu
 
 Two unpaced Direct3D 12 runs per configuration used the same 413-frame Oschersleben segment, controller inputs, and warm VU1 caches. With process startup included, the timed compiled path took 4.51 to 4.52 seconds, the previous timed interpreter path took 8.04 to 8.60 seconds, and stock timing took 4.53 to 5.25 seconds. These timings measure the selected checkpoint on the Windows 11 test machine. Logs and raw timings are in `local/native-toca/reflection-validation/efu-compiled/`.
 
-Local draw dumps and logs are in `local/native-toca/reflection-validation/`. `oescher-efu-timing-comparison.png` shows the matched Oschersleben frames, and `efu-timing-comparison.png` covers the four additional cases. Both show stock timing on the left and the fix on the right. The original pass-suppression experiment remains in `local/native-toca/reflection-pass-comparison.png`. [ps2-native-recomp v0.0.5 source](https://github.com/exoteric33/ps2-native-recomp/releases/tag/v0.0.5)
+Local draw dumps and logs are in `local/native-toca/reflection-validation/`. `oescher-efu-timing-comparison.png` shows the matched Oschersleben frames, and `efu-timing-comparison.png` covers the four additional cases. Both show stock timing on the left and the fix on the right. The original pass-suppression experiment remains in `local/native-toca/reflection-pass-comparison.png`. Those measurements used ps2-native-recomp v0.0.5.

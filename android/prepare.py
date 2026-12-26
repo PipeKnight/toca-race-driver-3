@@ -26,6 +26,10 @@ def prepare(work, cache, archive):
     def fetch(entry, name):
         text = profile.split(entry + " = @{", 1)[1].split("}", 1)[0]
         pin = dict(re.findall(r"(\w+)\s*=\s*'([^']+)'", text))
+        if entry == "Backend":
+            sys.path.insert(0, str(ROOT / "scripts"))
+            import ps2nr_sdk
+            return pin, ps2nr_sdk.obtain(cache / ps2nr_sdk.GAME / pin["File"])
         source = cache / name
         if not source.exists():
             subprocess.run(["curl", "-fsSL", "--retry", "3", pin["Url"], "-o", source], check=True)
@@ -41,17 +45,9 @@ def prepare(work, cache, archive):
     with zipfile.ZipFile(source) as z:
         z.extractall(work)
     engine = work / pin["Directory"]
-    patches = ["pad-pressure", "v0.0.5-gs-upload-cache-overlap"]
     if archive == "RDH":
-        patches += ["v0.0.5-toca-reflections", "v0.0.5-spu2-envx-preview",
-                    "v0.0.5-spu2-checkpoint-blocks", "v0.0.5-toca-intro-ee-entry"]
-    for path in [engine / "CMakeLists.txt", *engine.glob("runtime/**/*")]:
-        if path.suffix in (".cpp", ".hpp", ".inc", ".txt") and path.is_file():
-            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
-    for name in patches:
-        patch = ROOT / "patches" / f"ps2-native-recomp-{name}.patch"
-        subprocess.run(["git", "apply", "--no-index", patch], cwd=engine, check=True,
-                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(work)})
+        subprocess.run(["git", "apply", "--no-index", "--whitespace=nowarn", "reference.diff"],
+                       cwd=engine, check=True, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(work)})
 
     # NDK r27c's libc++ lacks atomic_ref. Preserve both relaxed loads.
     src = engine / "runtime/src"
@@ -62,11 +58,10 @@ def prepare(work, cache, archive):
         replace(src / "kernel.cpp", f"std::atomic_ref<std::uint32_t>({field}).load(std::memory_order_relaxed)",
                 f"__atomic_load_n(&{field}, __ATOMIC_RELAXED)")
     # Android has no host compiler. Allow an offline build to visit new EE entries.
-    replace(src / "dispatch.cpp", "        record_miss(pc);\n        char reason[64];", """\
+    replace(src / "dispatch.cpp", "        missing_code(c, pc);", """\
         if (pc >= 0x10000u && pc < 0x02000000u && !(pc & 3u))
             [[clang::musttail]] return interpret(c, 0u, depth);
-        record_miss(pc);
-        char reason[64];""")
+        missing_code(c, pc);""")
     for kind, op in (("New", "flush"), ("Dynamic", "sync")):
         line = f'if (kind == ps2::vu::kQ{kind}) qread = "fl.{op}_q(r); ";'
         replace(engine / "recomp/vurecomp_gen.cpp", line, line.replace("qread =", "qread +="))

@@ -1,5 +1,7 @@
 name: RecompLauncher packaging
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -25,6 +27,16 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Check out ps2nr game SDK
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: PipeKnight/ps2nr
+          ref: e5728d994ca47bf59c842d82a982723facb08b56
+          persist-credentials: false
+          path: .ps2nr
+      - name: Locate ps2nr SDK
+        shell: bash
+        run: echo "PIPEKNIGHT_PS2_SOURCE=${{ github.workspace }}/.ps2nr" >> "$GITHUB_ENV"
 
       - name: Validate the disc detector and launcher profile
         shell: pwsh
@@ -46,7 +58,10 @@ jobs:
           $sources = Import-PowerShellDataFile scripts/WindowsPreviewSources.psd1
           foreach ($source in $sources.Backend, $sources.Chd) {
             $archive = Join-Path build/ci $source.File
-            Invoke-WebRequest $source.Url -OutFile $archive
+            if ($source.File -eq $sources.Backend.File) {
+              python scripts/ps2nr_sdk.py $archive
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            } else { Invoke-WebRequest $source.Url -OutFile $archive }
             if ((Get-FileHash -LiteralPath $archive).Hash -ne $source.SHA256) {
               throw "Unexpected source checksum for $($source.File)."
             }
@@ -61,31 +76,6 @@ jobs:
           Invoke-WebRequest $python.Url -OutFile $archive
           if ((Get-FileHash -LiteralPath $archive).Hash -ne $python.SHA256) {
             throw 'Unexpected checksum for the Windows Python runtime.'
-          }
-
-      - name: Apply controller patches to fresh upstream source
-        shell: pwsh
-        run: |
-          $backend = (Import-PowerShellDataFile scripts/WindowsPreviewSources.psd1).Backend
-          Expand-Archive -LiteralPath (Join-Path 'build/ci' $backend.File) -DestinationPath build/ci/controller-patch-test
-          $parent = (Resolve-Path 'build/ci/controller-patch-test').Path
-          $source = Join-Path $parent $backend.Directory
-          if ($env:RUNNER_OS -eq 'Linux') {
-            # Match the source normalization in AppRun before applying LF patches.
-            $paths = @('runtime/src/system.cpp', 'runtime/src/quick_keys.inc', 'runtime/include/ps2/system.hpp', 'host/window.cpp', 'host/pad_test.cpp')
-            $paths += @('host/wheel.hpp', 'host/wheel_force.hpp', 'runtime/include/ps2/wheel_feedback.hpp', 'runtime/src/gs/gpu/gpu.cpp', 'runtime/src/iop/hw.cpp', 'runtime/src/iop/hw.hpp', 'runtime/src/iop/kernel.cpp')
-            foreach ($path in $paths) {
-              if (!(Test-Path -LiteralPath (Join-Path $source $path))) { continue }
-              $file = Join-Path $source $path
-              $text = [IO.File]::ReadAllText($file).Replace("`r`n", "`n")
-              [IO.File]::WriteAllText($file, $text, [Text.UTF8Encoding]::new($false))
-            }
-          }
-          $env:GIT_CEILING_DIRECTORIES = $parent
-          foreach ($name in 'ps2-native-recomp-pad-pressure.patch', 'ps2-native-recomp-racing-triggers.patch', 'ps2-native-recomp-wheel.patch', 'ps2-native-recomp-wheel2-feedback.patch', 'ps2-native-recomp-wheel3-toca.patch', 'ps2-native-recomp-display.patch') {
-            $patch = (Resolve-Path "patches/$name").Path
-            git -C $source apply --no-index $patch
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
       - name: Build and verify the Windows EXE and catalog ZIP

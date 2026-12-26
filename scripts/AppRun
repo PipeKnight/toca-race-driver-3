@@ -139,7 +139,7 @@ install_backend() {
         if [[ -n $sdk_key ]]; then printf '%s\n' "$sdk_key"; fi
         for patch in "${patches[@]}"; do sha256sum < "$support/patches/$patch"; done
     } | sha256sum | cut -c1-16)
-    backend="$setup/backend-$key"
+    backend="$setup/backend-$flavor-$key"
     [[ ! -d $backend ]] || return 0
     ((!direct)) || die 3 'Run --prepare for this disc first.'
     stage=$(mktemp -d -- "$setup/stage.XXXXXXXX")
@@ -149,10 +149,13 @@ install_backend() {
         printf '%s  %s\n' "$backend_sha" "$support/sources/backend.zip" "$chd_sha" "$support/sources/libchdr.tar.gz" |
             sha256sum --check --status
         unzip -q "$support/sources/backend.zip" -d "$stage"
-        cd -- "$stage/ps2-native-recomp-157e1781de61c1b338986a8f6350024838c048f1"
+        cd -- "$stage/ps2-native-recomp-e5728d994ca47bf59c842d82a982723facb08b56"
         find . -type f \( -name '*.sh' -o -name '*.cpp' -o -name '*.hpp' -o -name '*.c' -o \
             -name '*.h' -o -name '*.inc' -o -name CMakeLists.txt \) -exec sed -i 's/\r$//' {} +
         tar -xf "$support/sources/libchdr.tar.gz"
+        if [[ $flavor == reference ]]; then
+            GIT_CEILING_DIRECTORIES="$stage" git apply --no-index --whitespace=nowarn reference.diff
+        fi
         for patch in "${patches[@]}"; do
             GIT_CEILING_DIRECTORIES="$stage" git apply --no-index -- "$support/patches/$patch" ||
                 die 3 "Could not apply $patch."
@@ -184,9 +187,7 @@ if ((inspect)); then printf '%s\n' "$identity"; exit 0; fi
 read -r serial elf layout video < <(python3 -c \
     'import json, sys; d = json.load(sys.stdin); print(d["serial"], d["elf"], d["layout"], d["video"])' <<< "$identity")
 if [[ $serial == "$reference_serial" && $elf == "$reference_elf" && $layout == "$reference_layout" ]]; then
-    if ((${#reference_patches[@]})); then
-        install_backend reference
-    fi
+    install_backend reference
 fi
 # The VU1 program check applies to all supported regions.
 export PS2_TOCA_EFU_TIMING=${PS2_TOCA_EFU_TIMING:-1}
