@@ -28,7 +28,8 @@ Extracted folders and other revisions are not supported here.
    the game and its sound keep their speed. Uncheck it to draw every picture. **Half the pictures** draws every
    second one, for less heat. It is on by default in TOCA Race Driver 3 and off in TOCA Race Driver 2; the app remembers a change. After [20 minutes
    of TOCA 3](https://github.com/PipeKnight/wrc-rally-evolved/blob/c8334c52428e43f1ce71bd555f2ed11640a3e692/android/toca-races-2026-12-24.md#heat)
-   the test phone's battery was at 39.5 °C with it and at 42.1 °C without it.
+   in a TEST build the phone's battery was at 39.5 °C with it and at 42.1 °C without it. In APKs built before
+   26 December 2026, 14:52, neither option had any effect.
 5. Press Back twice within three seconds to quit. The memory card, `files/card.ps2` inside this
    app's private storage, is written before the app closes.
 6. After a session the start screen offers **Test report**. It shows a plain text and lets you share it: the phone model and
