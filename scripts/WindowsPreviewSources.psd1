@@ -118,6 +118,7 @@
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-engine-recovery.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-audio-pace.patch'
         'ps2-native-recomp-zz-depth-probe.patch'
+        'ps2-native-recomp-zz-vu0-sums.patch'
         'ps2-native-recomp-zzz-1-full-screen-guard.patch'
         'ps2-native-recomp-zzz-2-pad-layout.patch'
         'ps2-native-recomp-zzz-3-pad-ports.patch'
