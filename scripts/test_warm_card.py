@@ -48,6 +48,18 @@ class WarmCardTests(unittest.TestCase):
         self.assertFalse(self.warm(sys.executable, "-c", "print('[gpu] no adapter for the best API')"))
         self.assertFalse(self.warm(sys.executable, "-c", GAME + ";sys.exit(3)"))
 
+    def test_only_a_software_adapter(self):
+        text = "print('[gpu] Vulkan has only a software adapter (llvmpipe on Linux): not used');print('[gs] WebGPU unavailable, using the software renderer')"
+        self.assertIsNone(self.warm(sys.executable, "-c", text))
+        self.assertFalse(self.warm(sys.executable, "-c", GAME + ";print('[gpu] mipmap draw program FAILED')"))
+        with mock.patch.object(card, "warm", return_value=None):
+            self.assertIn("The processor will draw the picture", self.main("--progress"))
+
+    def test_a_mac_needs_no_metal_window(self):
+        for system in ("darwin", "linux", "win32"):
+            with mock.patch.object(sys, "platform", system):
+                self.assertEqual("PS2_SDL_RENDERER" in card.environment(self.cache, "clang++"), system == "darwin", system)
+
     def test_a_driver_that_never_ends(self):
         start = time.monotonic()
         self.assertFalse(self.warm(sys.executable, "-c", GAME + ";sys.stdout.flush();import time;time.sleep(60)", limit=2))

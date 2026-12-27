@@ -28,6 +28,8 @@ def environment(cache, compiler):
     env.update(PS2_EE_LIVE=str(cache / "ee"), PS2_VU_LIVE=str(cache / "vu"), PS2_EE_CXX=str(compiler), PS2_VU_CXX=str(compiler),
                PS2_EE_LIVE_REPEATED_INTERPRET="1", PS2_LANGUAGE="1",
                SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_NO_SDL_PICTURE="1")  # no window, but the card draws
+    if sys.platform == "darwin":
+        env["PS2_SDL_RENDERER"] = "1"  # SDL has no Metal window without a screen; the card's programs are made all the same
     return env
 
 
@@ -50,13 +52,16 @@ def run_bounded(command, limit, **options):
 
 
 def warm(command, cache, compiler, limit=LIMIT):
-    """True when the card drew the game's first two pictures."""
+    """True when the card drew the game's first two pictures, None when there is no card and the processor drew them."""
     cache.mkdir(parents=True, exist_ok=True)
     log = cache / "easy-setup-card.log"
     with tempfile.TemporaryDirectory(prefix="card-", dir=cache, ignore_cleanup_errors=True) as folder, log.open("wb") as output:
         status = run_bounded([*command, "--game-dir", folder, "--no-record", "--window", "--frames", "2"], limit, cwd=folder,
                              env=environment(cache, compiler), stdout=output)
-    return status == 0 and bool(re.search(rb"(?m)^\[gpu\] .+ on \w", log.read_bytes()))  # "[gpu] <card> (<driver>) on Vulkan"
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if "using the software renderer" in text:
+        return None
+    return status == 0 and "FAILED" not in text and bool(re.search(r"(?m)^\[gpu\] .+ on (Vulkan|Direct3D 12|Metal)\b", text))
 
 
 def main():
@@ -82,6 +87,10 @@ def main():
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Preparing the graphics card: {type(error).__name__}", file=sys.stderr)
         ready = False
+    if ready is None:
+        apis = "Direct3D 12 or Vulkan" if os.name == "nt" else "Metal" if sys.platform == "darwin" else "Vulkan"
+        print(f"No graphics card with {apis} could be used. The processor will draw the picture, which is usually too slow to play.", flush=True)
+        return
     print("Graphics card ready" if ready else "The graphics card was not prepared, so the first start can show a black window for longer.", flush=True)
 
 
