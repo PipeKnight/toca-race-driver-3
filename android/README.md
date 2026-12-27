@@ -106,6 +106,8 @@ on the runner. No disc, game code or signing key is needed on GitHub-hosted mach
 
 ## Acceptance before release
 
+Version 1.1.0 of both games passed on 28 December 2026, on one Xiaomi 13 Ultra with Android 16; the [record](https://github.com/PipeKnight/wrc-rally-evolved/blob/android/toca-acceleration/android/toca-release-2026-12-26.md) has the races, the checks by touch and what was not tested.
+
 The project owner allows an Android release APK to contain compiled translations of the
 game's code. Players still provide their disc. Keep the original ELF, generated sources,
 disc content and signing keys out of the package. Test the exact translated release builds
