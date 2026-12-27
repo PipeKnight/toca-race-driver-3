@@ -1,0 +1,75 @@
+--- a/runtime/include/ps2/vu_ops.hpp
++++ b/runtime/include/ps2/vu_ops.hpp
+@@ -1217,4 +1217,23 @@
+ };
+ 
++// Compiled VU0 programs with no flag readers or FSSET can postpone MAC
++// packing until exit. Every site contributes sticky bits, including the
++// maximum magnitude that exact VU0 arithmetic can produce.
++struct FlagPipeExact : FlagPipeV {
++    v4u overflow{};
++    template <unsigned D>
++    PS2_VU_INLINE void record(v4u v) {
++        v = written<D>(v);
++        fv[0] = v;
++        fn = 1;
++        add_sticky(v);
++        overflow |= (v4u)((v & 0x7FFFFFFFu) == 0x7FFFFFFFu);
++    }
++    PS2_VU_INLINE void finish(Vu0Regs &r) const {
++        FlagPipeV::finish(r);
++        if (__builtin_reduce_or(overflow)) r.status |= 0x200u;
++    }
++};
++
+ template <std::uint32_t Mask = 1023u>
+ PS2_VU_INLINE std::uint8_t *qword(std::uint8_t *mem, std::uint32_t index) { return mem + (index & Mask) * 16u; }
+--- a/recomp/vurecomp_gen.cpp
++++ b/recomp/vurecomp_gen.cpp
+@@ -83,5 +83,5 @@
+ // see) still adds its result to the sticky status bits, which the program leaves too (stick()). Both are a template on kSticky
+ // (generate()): with it false the sticky bits are left out, as they are already set.
+-enum FlagMode { kFlagsEager, kFlagsLate, kFlagsEnd };
++enum FlagMode { kFlagsEager, kFlagsLate, kFlagsEnd, kFlagsExactEnd };
+ 
+ Upper upper(std::uint32_t hi, bool flags_live, bool exact = false, FlagMode mode = kFlagsEager) {
+@@ -89,4 +89,5 @@
+     const bool late_flags = mode != kFlagsEager;
+     const auto set_flags = [&](const std::string &value, unsigned d) {
++        if (mode == kFlagsExactEnd) return std::format("fl.record<{}u>({}); ", d, value);
+         // a dead site: only the sticky bits (the eager form, the reference of the tests, keeps the MAC and the low status bits)
+         if (!flags_live)
+@@ -1006,5 +1007,7 @@
+     const bool end_flags = p.unit != 0 && !any_flags && !any_status && !any_status_low && !g_eager_flags;
+     const bool late_flags = (p.unit != 0 && any_flags && !any_status && !g_eager_flags) || end_flags;
+-    const FlagMode flag_mode = end_flags ? kFlagsEnd : late_flags ? kFlagsLate : kFlagsEager;
++    // A dynamic call can roll back to the saved registers. Keep its original path.
++    const bool exact_end = p.unit == 0 && !dyn && !any_flags && !g_eager_flags;
++    const FlagMode flag_mode = exact_end ? kFlagsExactEnd : end_flags ? kFlagsEnd : late_flags ? kFlagsLate : kFlagsEager;
+     // With FlagPipeV the body is a template on kSticky, and the function the table calls runs it with kSticky false when the status
+     // it starts with already has the sticky zero and sign bits (0xC0): the sticky bits of a FlagPipeV program only go from 0 to 1
+@@ -1012,5 +1015,5 @@
+     // one branch per call instead of the sticky work at every flag site (in Silent Hill 2 and both God of War
+     // games every call starts so).
+-    std::string o = head + std::string(late_flags ? "    FlagPipeV fl;\n" : "    FlagPipe fl;\n") + std::string("    fl.start(r);\n    bool pend = false, pendj = false, ending = false;\n    std::uint32_t jpc = 0;\n    (void)pend;\n    (void)pendj;\n    (void)ending;\n    (void)jpc;\n") +
++    std::string o = head + std::string(exact_end ? "    FlagPipeExact fl;\n" : late_flags ? "    FlagPipeV fl;\n" : "    FlagPipe fl;\n") + std::string("    fl.start(r);\n    bool pend = false, pendj = false, ending = false;\n    std::uint32_t jpc = 0;\n    (void)pend;\n    (void)pendj;\n    (void)ending;\n    (void)jpc;\n") +
+                     (moved ? std::format("    const std::uint32_t sh = (vu::entry() - {}u) & {}u;\n    (void)sh;\n", p.entry & kMask, kMask) : std::string());
+     if (efu_timing) o += "    EfuPipe ep;\n    const bool timed_p = vu::toca_efu_enabled();\n";
+@@ -1073,6 +1076,8 @@
+         std::string stop;
+         if (p.unit == 0) {
+-            stop = std::format("if (steps >= 1000000u) {{ std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", p.entry);
+-            stop += "if (!(steps & 255u) && vu::stopped()) return; ++steps; ";
++            const char *finish = exact_end ? "fl.finish(r); " : "";
++            stop = std::format("if (steps >= 1000000u) {{ {}std::fprintf(stderr, \"[vu0] program at 0x{:04X} did not end\\n\"); return; }} ", finish, p.entry);
++            stop += exact_end ? "if (!(steps & 255u) && vu::stopped()) { fl.finish(r); return; } ++steps; "
++                              : "if (!(steps & 255u) && vu::stopped()) return; ++steps; ";
+         }
+         const auto edge = [&](std::uint32_t to) -> std::string {
+@@ -1150,5 +1155,5 @@
+     // through a cold function of its own (_c), so the copy that runs stays as small as the body was without the sticky work.
+     const bool sticky_split = late_flags && o.find(", kSticky>(") != std::string::npos;
+-    if (late_flags) {
++    if (late_flags || exact_end) {
+         // every way out: the end of the program, a hop to the interpreter (an unknown jump, an unsupported instruction, code
+         // outside the program) leaves the MAC and status in the registers

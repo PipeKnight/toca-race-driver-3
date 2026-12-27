@@ -13,6 +13,9 @@ import tempfile
 EMIT = r"""
 }
 int main() {
+    auto word=(14u<<21)|(2u<<16)|(1u<<11)|(3u<<6)|0x28u;
+    if (upper(word,true,true,kFlagsExactEnd).post.find("fl.record<14u>")==std::string::npos) return 3;
+    if (upper(word,true,true).post.find("fl.set_mac(")==std::string::npos) return 4;
     for (unsigned lanes=1; lanes<16; ++lanes) {
         for (unsigned op : {0x00u,0x04u,0x08u,0x0cu,0x20u,0x21u,0x22u,0x23u,
                             0x24u,0x25u,0x26u,0x27u,0x28u,0x29u,0x2cu,0x2du,0x2eu}) {
@@ -88,6 +91,62 @@ int main() {
 """
 
 
+STATUS = r"""
+#include "ps2/vu_ops.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+using namespace ps2;
+using namespace ps2::vuops;
+
+template<unsigned D> static void compare(std::mt19937 &rng) {
+    constexpr unsigned edge[]={0u, 0x80000000u, 1u, 0x807fffffu, 0x00800000u,
+        0x7fffffffu, 0xffffffffu, 0x7f800000u, 0x80000001u, 0x3f800000u};
+    for (unsigned i=0;i<4096;++i) {
+        Vu0Regs eager{};
+        eager.status = i;
+        eager.mac = rng() & 65535;
+        FlagPipeExact pipe;
+        pipe.start(eager);
+        for (unsigned step=0;step<24;++step) {
+            Vu0Regs delayed{};
+            delayed.mac = eager.mac;
+            delayed.status = i;
+            if (!step) {
+                pipe.finish(delayed);
+                if (delayed.mac!=eager.mac || delayed.status!=eager.status) std::abort();
+            }
+            v4u value{};
+            for(unsigned k=0;k<4;++k)
+                value[k]=step%2 ? rng() : edge[rng()%10];
+            // Alternating destinations include discarded overflow lanes.
+            if (step%3) {
+                pipe.record<D>(value);
+                flags(eager,value,D);
+            } else {
+                pipe.record<15u-D>(value);
+                flags(eager,value,15u-D);
+            }
+            // A stop or budget exit can occur after any instruction.
+            delayed.mac=0;
+            pipe.finish(delayed);
+            if (delayed.mac!=eager.mac || delayed.status!=eager.status) {
+                std::fprintf(stderr,"mask %u initial %x step %u: MAC %x/%x status %x/%x\n",
+                    D,i,step,delayed.mac,eager.mac,delayed.status,eager.status);
+                std::abort();
+            }
+        }
+    }
+    if constexpr (D<15) compare<D+1>(rng);
+}
+int main() {
+    std::mt19937 rng(42);
+    compare<0>(rng);
+    std::puts("PASS: all destinations, all 4096 status inputs, 1572864 exit points");
+}
+"""
+
+
 def verify(tree, compiler):
     flags = ["-static"] if os.name == "nt" else []
     with tempfile.TemporaryDirectory() as private:
@@ -105,6 +164,8 @@ def verify(tree, compiler):
         code = subprocess.check_output([exe], text=True)
         if "vadd_exact(" not in code:
             raise RuntimeError("Missing OPMSUB emission")
+        build(STATUS)
+        subprocess.run([exe], check=True)
         build(TEST.replace("// OPMSUB", code))
         subprocess.run([exe], check=True)
 
