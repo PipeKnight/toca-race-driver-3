@@ -128,7 +128,18 @@ index 5f4ad31..235e58d 100644
  }
  
  void check(bool ok, const char *format, ...) {
-@@ -269,6 +273,111 @@ int test_wheel() {
+@@ -94,7 +98,9 @@
+     v.low = low;
+     v.high = high;
+     ++v.rumbles;
+-    return 0;
++    SDL_version linked;
++    SDL_GetVersion(&linked);
++    return linked.patch >= 50 ? 1 : 0;  // sdl2-compat hands this to SDL 3 as it is, where 0 means "failed"
+ }
+ 
+ void plug(int n) {
+@@ -269,6 +275,111 @@ int test_wheel() {
      return g_failed ? 1 : 0;
  }
  
@@ -187,12 +198,12 @@ index 5f4ad31..235e58d 100644
 +    unplug(0), plug(0), pump();
 +    check(on(0), "a break shorter than one picture is not shown to the game");
 +    drives(0, 0), out(0), later();
-+    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
-+    check(buttons(poll_state(0)) == 0x1000, "a moment later the keyboard has port 1");
-+    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
++    tt_test_keys[SDL_SCANCODE_E] = 1, pump();
++    check(buttons(poll_state(0)) == 0x2000, "a moment later the keyboard has port 1");
++    tt_test_keys[SDL_SCANCODE_E] = 0, pump();
 +    in(0), drives(0, 0);
-+    tt_test_keys[SDL_SCANCODE_Z] = 1, pump();
-+    tt_test_keys[SDL_SCANCODE_Z] = 0, pump();
++    tt_test_keys[SDL_SCANCODE_E] = 1, pump();
++    tt_test_keys[SDL_SCANCODE_E] = 0, pump();
 +    out(0);
 +    check(on(0), "player 1 used the keyboard last: a controller that goes to sleep does not empty the port");
 +    in(0), drives(0, 0);
@@ -240,7 +251,7 @@ index 5f4ad31..235e58d 100644
  // Pads without a layout in SDL (host/pad_guess.hpp), as Windows shows them: a number of buttons, axes and hats, and no more.
  SDL_Joystick *plug_unknown(int axes, int buttons, int hats, std::initializer_list<int> triggers, SDL_JoystickType type = SDL_JOYSTICK_TYPE_UNKNOWN) {
      SDL_VirtualJoystickDesc desc;
-@@ -575,8 +684,10 @@ int main() {
+@@ -575,8 +686,10 @@ int main() {
          check(buttons(poll_state(0)) == (1u << 14), "plugged in again while running: A -> cross works");
          unplug(0);
          pump();
@@ -252,7 +263,7 @@ index 5f4ad31..235e58d 100644
          plug(0);
          pump();
          axis(0, SDL_CONTROLLER_AXIS_LEFTX, -32768);
-@@ -617,6 +728,7 @@ int main() {
+@@ -617,6 +730,7 @@ int main() {
          const std::string profile = ps2::os::env("PS2_PAD_PROFILE");
          test_unknown_pads(profile.empty() || profile == "classic");
      }
