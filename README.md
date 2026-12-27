@@ -4,9 +4,13 @@
 
 On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
 
-## Changes in the next version
+## Changes in v1.1.0
 
-Not released yet.
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) · [release notes](docs/RELEASE-1.1.0.md)
+
+The keyboard is now made for driving. W and S are throttle and brake, A and D or the left and right arrow keys steer, and Space is the handbrake. The brake is no longer on the mouse. If you have changed any keys, yours stay; otherwise the new ones replace the old ones at the next start.
+
+For five seconds at the start the game says **F1: menu and quit**.
 
 Controllers that the game does not know by their model now work. Many get their button layout from the community's list. One that is not on the list joins when you press a button on it. If its buttons are in the wrong places, swap them under **F1 → Change keys → Gamepad buttons**.
 
@@ -17,6 +21,10 @@ On Linux without a window manager, full screen now fills the screen.
 Setup now also lets the graphics driver compile the game's shaders, so the first start no longer waits for them behind a black window. Setup takes a little longer for it.
 
 On a PC without a graphics card that supports Direct3D 12 or Vulkan, Windows offers only a stand-in driver of its own, and the start could crash in it. The game now leaves that driver alone: the processor draws the picture, and a note on the screen names the cause. That is usually too slow to play, so a card with Direct3D 12 or Vulkan (Metal on a Mac) is still needed.
+
+When the game is too slow, the log now says how busy the processor was and how long the game waited for the graphics card.
+
+Setup runs once more after this update. Your disc and saves stay in place.
 
 ## Changes in v1.0.28
 
