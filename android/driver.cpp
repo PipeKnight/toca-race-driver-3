@@ -308,6 +308,8 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     auto next = Clock::now();
     options.on_vblank = [&] {
         const bool held = !active && !stopping;
+        // Android may end a paused app without a word. The card file is otherwise written 50 fields after the last change to the card.
+        if (held) ps2::flush_memory_card();
         while (!active && !stopping) {
             if (!audio.pause()) { ps2::halt("Cannot pause the audio device. Reopen to reconnect."); return; }
             std::this_thread::sleep_for(20ms);
