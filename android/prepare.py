@@ -69,6 +69,9 @@ def prepare(work, cache, archive):
         }
         record_miss(pc);
         char reason[64];""")
+    # Asked before the app is paused or closed (save_first.hpp).
+    sio2 = src / "iop/sio2.cpp"
+    sio2.write_text(sio2.read_text() + "\nnamespace ps2 { bool memory_card_unsaved() { return iop::sio2::g_card.present && iop::sio2::g_card.dirty; } }\n")
     # Counted for the test report (report.hpp).
     dispatch = src / "dispatch.cpp"
     dispatch.write_text('#include <cstdint>\nextern "C" { std::uint64_t ps2_ee_interpreted = 0; }\n' + dispatch.read_text())

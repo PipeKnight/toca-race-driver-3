@@ -1,8 +1,10 @@
 #include "pad.hpp"
+#include "save_first.hpp"
 #include "touch/android.hpp"
 #include "disc/open.hpp"
 #include "ps2/disc.hpp"
 #include "gs/gpu/gpu.hpp"
+#include <vector>
 #include <aaudio/AAudio.h>
 #include <android/log.h>
 #include <android/native_window_jni.h>
@@ -48,11 +50,17 @@ std::atomic<bool> active{false}, stopping{false};
 mobile::Pad pad;
 uint16_t pending = 0;
 
-void readPad(bool racing) {
+void readPad(bool racing, bool unseen) {
 #ifdef BENCH
     if (bench::pad()) return;
 #endif
     std::lock_guard lock(inputGuard);
+    if (unseen) {       // nobody holds the controller while the game only finishes a save
+        pending = 0;
+        mobile::Pad{}.publish(racing);
+        ps2::latch_pads_now();
+        return;
+    }
     auto sample = pad;
     sample.buttons |= pending;
     pending = 0;
@@ -117,9 +125,12 @@ struct Audio {
     Clock::duration waited{};     // since the last field, for room in the device's buffer
     int prime = 0;
     bool started = false;
+    std::atomic<bool> muted{false};
+    std::atomic<const char *> lost{nullptr};      // why the session has to end; a save under way is finished first
+    std::vector<int16_t> silence;
     bool start() {
         if (AAudioStream_requestStart(stream) != AAUDIO_OK) {
-            ps2::halt("Cannot start audio. Check the output device and reopen.");
+            lost = "Cannot start audio. Check the output device and reopen.";
             return false;
         }
         started = true;
@@ -162,12 +173,16 @@ struct Audio {
 #ifdef BENCH
             if (bench::silent()) return;
 #endif
-            while (count && !stopping) {
+            if (muted) {
+                silence.assign(2 * count, 0);
+                pcm = silence.data();
+            }
+            while (count && !stopping && !lost) {
                 const auto from = Clock::now();
                 auto n = AAudioStream_write(stream, pcm, count, started ? 20000000 : 0);
                 waited += Clock::now() - from;
                 if (n < 0 && n != AAUDIO_ERROR_TIMEOUT) {
-                    ps2::halt("Audio device disconnected. Reopen to reconnect.");
+                    lost = "Audio device disconnected. Reopen to reconnect.";
                     return;
                 }
                 if (n <= 0) {
@@ -306,17 +321,22 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 #endif
 #endif
     auto next = Clock::now();
+    mobile::SaveFirst saveFirst;
     options.on_vblank = [&] {
-        const bool held = !active && !stopping;
-        // Android may end a paused app without a word. The card file is otherwise written 50 fields after the last change to the card.
-        if (held) ps2::flush_memory_card();
-        while (!active && !stopping) {
+        const char *why = stopping ? "Stopped" : audio.lost.load();
+        const bool away = !why && !active;                              // once a field: the app may change these at any moment
+        const bool saving = saveFirst(why || away), held = away && !saving;
+        audio.muted = saving;
+#ifndef BENCH
+        if (saveFirst.gave_up) report::say("Card: the save was not finished %d fields after the app was left. The card file keeps the last whole save.", saveFirst.most);
+#endif
+        while (held && !active && !stopping) {
             if (!audio.pause()) { ps2::halt("Cannot pause the audio device. Reopen to reconnect."); return; }
             std::this_thread::sleep_for(20ms);
             next = Clock::now();
         }
-        if (stopping) { ps2::halt("Stopped"); return; }
-        readPad(racing);
+        if (why && !saving) { ps2::halt(why); return; }
+        readPad(racing, saving);
         render.post();
         if (ps2::frames_run() % 250 == 0)
             __android_log_print(ANDROID_LOG_INFO, "Driver", "Field %llu audio=%llu missed=%llu xruns=%d",
@@ -345,12 +365,14 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     render.finish();
     options.on_vblank = {};
     gpu::drop_android_surface();
-    ps2::flush_memory_card(true);
+    const char *unfinished = mobile::card_at_end();
 #ifndef BENCH
+    if (unfinished) report::say("%s", unfinished);
     session.end(counts(audio), ps2::halt_reason());
 #endif
     __android_log_print(ANDROID_LOG_INFO, "Driver", "Session ended after %llu fields; card flush returned: %s",
                         (unsigned long long)ps2::frames_run(), ps2::halt_reason().c_str());
+    if (unfinished) __android_log_print(ANDROID_LOG_WARN, "Driver", "%s", unfinished);
     return ps2::halt_reason();
 }
 }
