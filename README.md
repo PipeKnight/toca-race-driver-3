@@ -14,6 +14,8 @@ A controller that comes back after an empty battery or a loose cable belongs to 
 
 On Linux without a window manager, full screen now fills the screen.
 
+Setup now also lets the graphics driver compile the game's shaders, so the first start no longer waits for them behind a black window. Setup takes a little longer for it.
+
 ## Changes in v1.0.28
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.28)

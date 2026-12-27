@@ -508,6 +508,11 @@ def main():
             cache = args.DataDirectory / 'cache' / 'runtime' / key / game
             if reference and not args.Direct and (args.SetupOnly or needs_build):
                 warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
+            if not args.Direct:
+                # The graphics driver compiles the shaders now and not behind a black window. Its result never stops the setup.
+                command = [sys.executable, '-B', '-I', SUPPORT / 'Warm-Card.py', '--disc', disc, '--runner', runner, '--compiler', compiler,
+                           '--cache', cache, '--revision', key, '--video', identity['video'], *(['--progress'] if args.SetupOnly else [])]
+                subprocess.run(command, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
 
         if args.SetupOnly:
             print('progress 1 Ready to play')

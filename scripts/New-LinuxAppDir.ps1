@@ -33,6 +33,7 @@ $padDir = Join-Path $support 'third_party/gamecontrollerdb'
 [void][IO.Directory]::CreateDirectory($padDir)
 foreach ($file in 'gamecontrollerdb.txt', 'LICENSE', 'COMMIT') { Copy-Item -LiteralPath (Join-Path $root "third_party/gamecontrollerdb/$file") -Destination $padDir }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Inspect-GameDisc.py') -Destination $support
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Warm-Card.py') -Destination $support
 foreach ($file in 'LinuxPortableTools.sh', 'LinuxCompiler.sh', 'linux-sdk.explicit') {
     $contents = [IO.File]::ReadAllText((Join-Path $PSScriptRoot $file)).Replace("`r`n", "`n")
     [IO.File]::WriteAllText((Join-Path $support $file), $contents)
