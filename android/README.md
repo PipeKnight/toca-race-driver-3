@@ -31,7 +31,9 @@ Extracted folders and other revisions are not supported here.
    in a TEST build the phone's battery was at 39.5 °C with it and at 42.1 °C without it. In APKs built before
    26 December 2026, 14:52, neither option had any effect.
 5. Press Back twice within three seconds to quit. The memory card, `files/card.ps2` inside this
-   app's private storage, is written before the app closes.
+   app's private storage, is written before the app closes. From version 1.1.0 a new installation starts with a card that is
+   formatted already; an existing card is never replaced. If you leave while the game says that it is saving, it finishes first.
+   While it still says that it is checking the card, nothing is written yet.
 6. After a session the start screen offers **Test report**. It shows a plain text and lets you share it: the phone model and
    Android version, screen modes, the options, the graphics driver and its error messages, and one row every ten seconds with
    speed, longest field, sound gaps, left-out pictures, processor time, cores and clocks, interpreted calls and battery

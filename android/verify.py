@@ -10,13 +10,13 @@ import zipfile
 def verify(apk, abi, flavor, renderer="", vectors=""):
     lib = f"lib/{abi}/libdriver.so"
     with zipfile.ZipFile(apk) as z:
-        expected = {"AndroidManifest.xml", "assets/NOTICE.txt", "classes.dex", "resources.arsc",
+        expected = {"AndroidManifest.xml", "assets/NOTICE.txt", "assets/card.bin", "classes.dex", "resources.arsc",
                     "res/mipmap-nodpi-v4/driver.png", lib}
         names = z.namelist()
         if len(set(names)) != len(names) or set(names) != expected or z.testzip():
             raise ValueError(f"Unexpected APK contents: {names}")
         for name, source in [(lib, "libdriver.so"), ("classes.dex", "dex/classes.dex"),
-                             ("assets/NOTICE.txt", "assets/NOTICE.txt"),
+                             ("assets/NOTICE.txt", "assets/NOTICE.txt"), ("assets/card.bin", "assets/card.bin"),
                              ("res/mipmap-nodpi-v4/driver.png", "res/mipmap-nodpi/driver.png")]:
             if z.read(name) != Path(source).read_bytes():
                 raise ValueError(f"Packaged content differs: {name}")

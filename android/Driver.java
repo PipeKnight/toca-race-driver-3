@@ -282,7 +282,10 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
             String reason;
             try (ParcelFileDescriptor file = getContentResolver().openFileDescriptor(uri, "r")) {
                 if (file == null) throw new IOException();
-                reason = boot(file.getFd(), new File(getFilesDir(), "card.ps2").getPath(), gpu, triggers, fewer, cool);
+                File card = new File(getFilesDir(), "card.ps2");
+                try { NewCard.put(getAssets().open("card.bin"), card); }
+                catch (IOException e) { /* the game formats a blank card itself */ }
+                reason = boot(file.getFd(), card.getPath(), gpu, triggers, fewer, cool);
             } catch (Exception e) {
                 reason = "Could not read the disc image. Choose a local file.";
             }

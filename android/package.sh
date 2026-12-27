@@ -35,9 +35,12 @@ printf '\nlibchdr 0.3.0 with LZMA SDK, miniz, zstd and dr_flac\n' >> assets/NOTI
 cat "$chdr/LICENSE.txt" "$chdr"/deps/lzma-*/LICENSE "$shared/disc/NOTICE" >> assets/NOTICE.txt
 printf '\nwgpu-native 29.0.1.1 and wgpu (MIT)\nCopyright (c) 2021, 2025 The gfx-rs developers\n' >> assets/NOTICE.txt
 sed -n '/^Permission is hereby granted/,$p' "$engine/LICENSE" >> assets/NOTICE.txt
+# The empty memory card of a new installation, made by the backend's own formatter. A gzip file; the name keeps every packer from unpacking it.
+python3 -B "$engine/scripts/mcformat.py" card.ps2 --date "2026-01-01 00:00:00"
+gzip -9 -n < card.ps2 > assets/card.bin
 cat >AndroidManifest.xml <<EOF
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$package"
-          android:versionCode="1" android:versionName="$number">
+          android:versionCode="$code" android:versionName="$number">
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
   <application android:allowBackup="false" android:extractNativeLibs="false" android:appCategory="game"
                android:icon="@mipmap/driver" android:label="$label"
@@ -62,7 +65,8 @@ final class BuildDisc {
     static final boolean BENCH = ${bench:-false}, HALF = ${half:?};   // HALF: every second picture unless the player changes it
 }
 EOF
-javac --release 11 -encoding UTF-8 -classpath "$jar" -d classes "$src/Driver.java" "$shared/touch/TouchView.java" BuildDisc.java
+javac --release 11 -encoding UTF-8 -classpath "$jar" -d classes "$src/Driver.java" "$src/NewCard.java" "$shared/touch/TouchView.java" BuildDisc.java
+java -cp classes "$src/NewCardTest.java" assets/card.bin
 d8 --lib "$jar" --min-api 28 --output dex classes/org/pipeknight/mobile/*.class
 aapt2 compile --no-crunch --dir res -o resources.zip
 aapt2 link -I "$jar" --manifest AndroidManifest.xml -A assets -o base.apk resources.zip
@@ -80,7 +84,7 @@ apksigner verify --verbose --print-certs "$apk" | tee signature.txt
 grep -Eq '^Verified using v3 scheme .*: true' signature.txt
 zipalign -P 16 -c 4 "$apk"
 aapt dump badging "$apk" > badging.txt
-grep -F "package: name='$package' versionCode='1' versionName='$number'" badging.txt
+grep -F "package: name='$package' versionCode='$code' versionName='$number'" badging.txt
 grep -F "launchable-activity: name='org.pipeknight.mobile.Driver'" badging.txt
 grep -Fx "sdkVersion:'28'" badging.txt
 grep -Fx "targetSdkVersion:'35'" badging.txt
