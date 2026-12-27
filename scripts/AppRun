@@ -224,6 +224,8 @@ if [[ ${PS2_AUTO_SCALE:-0} == 1 ]]; then export PS2_SCALE=2; fi
 export PS2_EE_LIVE=${PS2_EE_LIVE:-"$runtime_cache/ee"}
 export PS2_VU_LIVE=${PS2_VU_LIVE:-"$runtime_cache/vu"}
 if [[ ${RECOMPLAUNCHER:-} == 1 ]]; then export PS2_RECORD=${PS2_RECORD:-0}; fi
+# button layouts of controllers that SDL does not know
+export PS2_PAD_LIST=${PS2_PAD_LIST:-"$support/third_party/gamecontrollerdb/gamecontrollerdb.txt"}
 export TMPDIR="$data/temp"
 mkdir -p -- "$TMPDIR"
 cd -- "$data"

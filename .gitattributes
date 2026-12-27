@@ -7,3 +7,4 @@ scripts/LinuxPortableTools.sh text eol=lf
 scripts/Package-LinuxPreview.sh text eol=lf
 android/*.sh text eol=lf
 android/*.env text eol=lf
+third_party/** -text

@@ -118,6 +118,11 @@
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-engine-recovery.patch'
         'ps2-native-recomp-z-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-audio-pace.patch'
         'ps2-native-recomp-zz-depth-probe.patch'
+        'ps2-native-recomp-zzz-1-full-screen-guard.patch'
+        'ps2-native-recomp-zzz-2-pad-layout.patch'
+        'ps2-native-recomp-zzz-3-pad-ports.patch'
+        'ps2-native-recomp-zzz-4-pad-list.patch'
+        'ps2-native-recomp-zzz-5-no-sdl-picture.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

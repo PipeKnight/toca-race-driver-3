@@ -404,6 +404,8 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
     if env.get("PS2_AUTO_SCALE") == "1":
         env["PS2_SCALE"] = "2"
     env.update(PS2_VU_CXX=str(compiler), TEMP=str(temp), TMP=str(temp))
+    # button layouts of controllers that SDL does not know
+    env.setdefault("PS2_PAD_LIST", str(Path(__file__).resolve().parent / "third_party/gamecontrollerdb/gamecontrollerdb.txt"))
     for engine in ('EE', 'VU'):
         name = f'PS2_{engine}_LIVE'
         if not env.get(name):
