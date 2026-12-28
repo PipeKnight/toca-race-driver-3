@@ -26,7 +26,9 @@ int main() {
     check(mobile::find(rows, "aa")->n == 1 && mobile::find(rows, "bb")->n == 2, "each program finds its own row");
     check(!mobile::find(rows, "a") && !mobile::find(rows, "") && !mobile::find(rows, "cc"), "no row for an unknown program");
     for (const auto &p : mobile::programs) check(std::string(p.sha256).size() == 64 && mobile::find(mobile::programs, p.sha256) == &p, "a double or broken row");
-    const auto words = mobile::refusal(usa, "0123456789abcdef", mobile::tried);
+    const auto words = mobile::refusal(usa, "0123456789abcdef", mobile::tried, true);
     check(words.find("SLUS-21182, version 1.02 (program 01234567)") != words.npos && words.find(mobile::tried) != words.npos, "the refusal names the disc");
+    check(words.find("not in the app yet") != words.npos, "a missing edition");
+    check(mobile::refusal(usa, "0123456789abcdef", mobile::tried, false).find("not look like a disc of this game. The app plays ") != words.npos, "another game");
     std::puts("edition: ok");
 }

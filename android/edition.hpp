@@ -42,8 +42,9 @@ template <class Program, std::size_t N> const Program *find(const Program (&prog
     return nullptr;
 }
 // The digits let a player's report name an edition that is still missing.
-inline std::string refusal(const Edition &disc, const std::string &sha256, const std::string &tried) {
-    return "This disc is " + disc.serial + ", version " + disc.version + " (program " + sha256.substr(0, 8) + ").\n"
-           "This edition is not in the app yet. The app plays " + tried + ".";
+// `archives`: the disc has the files of this game.
+inline std::string refusal(const Edition &disc, const std::string &sha256, const std::string &tried, bool archives) {
+    return "This disc is " + disc.serial + ", version " + disc.version + " (program " + sha256.substr(0, 8) + ").\n" +
+           (archives ? "This edition is not in the app yet." : "It does not look like a disc of this game.") + " The app plays " + tried + ".";
 }
 }

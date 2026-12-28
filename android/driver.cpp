@@ -254,6 +254,8 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     auto file = path.substr(path.find_last_of("\\/:") + 1);
     file.resize(file.find(';') == std::string::npos ? file.size() : file.find(';'));
     const auto edition = mobile::edition(configuration(), file);
+    const auto index = ps2::disc::find(ARCHIVE_NAME ".DIR"), data = ps2::disc::find(ARCHIVE_NAME "_0.HUG");
+    const bool archives = index && index->size && data && data->size;
     // The boot program alone decides: discs of several countries hold the same one under different names.
 #ifdef BENCH_HOST
     const mobile::Program *program = mobile::programs;          // no Java here to ask
@@ -269,11 +271,9 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     env->DeleteLocalRef(sum);
     env->DeleteLocalRef(bytes);
     const auto *program = mobile::find(mobile::programs, sha256);
-    if (!program) return mobile::refusal(edition, sha256, mobile::tried);
+    if (!program) return mobile::refusal(edition, sha256, mobile::tried, archives);
 #endif
-    auto index = ps2::disc::find(ARCHIVE_NAME ".DIR");
-    auto data = ps2::disc::find(ARCHIVE_NAME "_0.HUG");
-    if (!index || !index->size || !data || !data->size)
+    if (!archives)
         return "The image of " + edition.serial + " is incomplete: it has no " ARCHIVE_NAME " archives. Copy the disc again.";
     const int fields = edition.pal ? 50 : 60;
 #ifndef BENCH
