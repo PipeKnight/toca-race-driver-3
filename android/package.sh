@@ -56,17 +56,18 @@ cat >AndroidManifest.xml <<EOF
   </application>
 </manifest>
 EOF
-about="$boot · 1.02 · $mode\nExperimental build. Slowdowns and audio gaps are expected."
-if [[ $flavor == release ]]; then about="Version $number · needs your own disc $boot, version 1.02, as an ISO or CHD"; fi
+about="$discs · $mode\nExperimental build. Slowdowns and audio gaps are expected."
+if [[ $flavor == release ]]; then about="Version $number · needs your own disc as an ISO or CHD: $discs.\nEach edition of the game keeps its own saves."; fi
 cat >BuildDisc.java <<EOF
 package org.pipeknight.mobile;
 final class BuildDisc {
-    static final String ABOUT = "$about", VERSION = "$number", SHA = "$elf_sha";
+    static final String ABOUT = "$about", VERSION = "$number";
     static final boolean BENCH = ${bench:-false}, HALF = ${half:?};   // HALF: every second picture unless the player changes it
 }
 EOF
-javac --release 11 -encoding UTF-8 -classpath "$jar" -d classes "$src/Driver.java" "$src/NewCard.java" "$shared/touch/TouchView.java" BuildDisc.java
+javac --release 11 -encoding UTF-8 -classpath "$jar" -d classes "$src/Driver.java" "$src/Discs.java" "$src/NewCard.java" "$shared/touch/TouchView.java" BuildDisc.java
 java -cp classes "$src/NewCardTest.java" assets/card.bin
+java -cp classes "$src/DiscTest.java" "$elf_sha"
 d8 --lib "$jar" --min-api 28 --output dex classes/org/pipeknight/mobile/*.class
 aapt2 compile --no-crunch --dir res -o resources.zip
 aapt2 link -I "$jar" --manifest AndroidManifest.xml -A assets -o base.apk resources.zip

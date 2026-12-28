@@ -66,7 +66,7 @@ PY
 launch() {
     adb shell am start -W -n "$activity"
     await_ui 'Choose ISO or CHD'
-    grep -Fq "$boot" "$ANDROID_AVD_HOME/ui.xml"
+    grep -Fq "${discs%%[ ,]*}" "$ANDROID_AVD_HOME/ui.xml"
     adb shell pidof "$app"
 }
 adb install "$apk"

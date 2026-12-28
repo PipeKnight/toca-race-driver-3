@@ -1,5 +1,7 @@
 #include "pad.hpp"
 #include "save_first.hpp"
+#include "edition.hpp"
+#include "programs.hpp"
 #include "touch/android.hpp"
 #include "disc/open.hpp"
 #include "ps2/disc.hpp"
@@ -13,13 +15,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <string_view>
 #include <mutex>
 #include <thread>
 #include <utility>
 
-#ifdef PERSONAL
-void register_generated_code();
-#endif
 #ifdef OFFLINE_VU
 void register_mobile_vu();
 void register_leaf_vu();
@@ -73,6 +73,10 @@ void readPad(bool racing, bool unseen) {
 
 // A single presenter owns the swap chain. Hold the window until posting finishes.
 void present(const ps2::gs::DisplayRegs *regs = nullptr) {
+#ifdef BENCH_HOST
+    if (regs) gpu::flush(), bench::shot(*regs);
+    return;
+#endif
     std::lock_guard lock(guard);
     if (!active || !window) return;
     if (gpu::mode() == gpu::Mode::primary) {
@@ -223,8 +227,20 @@ report::Counts counts(const Audio &audio) {
 }
 #endif
 
+// The two games need different vector programs and drawing. That has nothing to do with the field rate of the disc.
+constexpr bool kSecond = std::string_view(ARCHIVE_NAME) == "RD2";
+
+std::string configuration() {
+    const auto file = ps2::disc::find("SYSTEM.CNF");
+    if (!file || !file->size || file->size > 65536) return {};
+    std::string text((file->size + ps2::disc::kSector - 1) / ps2::disc::kSector * ps2::disc::kSector, 0);
+    if (!ps2::disc::read(file->sector, uint32_t(text.size() / ps2::disc::kSector), text.data())) return {};
+    text.resize(file->size);
+    return text;
+}
+
 std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, bool vulkan, bool racing,
-                 bool skip, bool half) {
+                 bool skip, bool half, int language = 1) {
 #ifdef BENCH
     fd = bench::read(card, fd);
 #else
@@ -237,15 +253,32 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     if (!ps2::disc::read_boot_elf(path, elf, why)) return "Cannot read the PS2 boot program.";
     auto file = path.substr(path.find_last_of("\\/:") + 1);
     file.resize(file.find(';') == std::string::npos ? file.size() : file.find(';'));
+    const auto edition = mobile::edition(configuration(), file);
+    // The boot program alone decides: discs of several countries hold the same one under different names.
+#ifdef BENCH_HOST
+    const mobile::Program *program = mobile::programs;          // no Java here to ask
+#else
+    auto digest = env->GetStaticMethodID(activity, "digest", "(Ljava/nio/ByteBuffer;)Ljava/lang/String;");
+    auto bytes = env->NewDirectByteBuffer(elf.data(), jlong(elf.size()));
+    if (!digest || !bytes) return "Cannot check the disc.";
+    auto sum = static_cast<jstring>(env->CallStaticObjectMethod(activity, digest, bytes));
+    if (env->ExceptionCheck() || !sum) return {};
+    auto chars = env->GetStringUTFChars(sum, nullptr);
+    const std::string sha256 = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(sum, chars);
+    env->DeleteLocalRef(sum);
+    env->DeleteLocalRef(bytes);
+    const auto *program = mobile::find(mobile::programs, sha256);
+    if (!program) return mobile::refusal(edition, sha256, mobile::tried);
+#endif
     auto index = ps2::disc::find(ARCHIVE_NAME ".DIR");
     auto data = ps2::disc::find(ARCHIVE_NAME "_0.HUG");
-    if (file != BOOT_FILE || !index || !index->size || !data || !data->size)
-        return "Choose the " BOOT_FILE " disc with the " ARCHIVE_NAME " archives.";
-    auto check = env->GetStaticMethodID(activity, "matches", "(Ljava/nio/ByteBuffer;)Z");
-    auto program = env->NewDirectByteBuffer(elf.data(), elf.size());
-    if (!check || !program || !env->CallStaticBooleanMethod(activity, check, program))
-        return "Unsupported boot executable. Use revision 1.02.";
-    env->DeleteLocalRef(program);
+    if (!index || !index->size || !data || !data->size)
+        return "The image of " + edition.serial + " is incomplete: it has no " ARCHIVE_NAME " archives. Copy the disc again.";
+    const int fields = edition.pal ? 50 : 60;
+#ifndef BENCH
+    report::say("Disc: %s, version %s, %d Hz, console language %d", edition.serial.c_str(), edition.version.c_str(), fields, language);
+#endif
     setenv("PS2_CARD_TIMING", "1", 1);
     setenv("PS2_EE_LIVE", "0", 1);
     setenv("PS2_VU_LIVE", "0", 1);
@@ -259,27 +292,28 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     setenv("PS2_EARLY_FIFO", "1", 1);
     setenv("PS2_PILOT_NATIVE32", "1", 1);
     ordered_strip::mode = !vulkan ? ordered_strip::Control :
-        PAL_DISC ? ordered_strip::FeedbackStack : ordered_strip::TourStack;
+        kSecond ? ordered_strip::FeedbackStack : ordered_strip::TourStack;
 #endif
 #ifdef OFFLINE_VU
-    if (PAL_DISC) register_leaf_vu();
+    if constexpr (kSecond) register_leaf_vu();
     else register_mobile_vu();
 #endif
 #ifdef PERSONAL
-    register_generated_code();
+    program->translation();
 #else
     setenv("PS2_INTERP_RANGE", "all", 1);
 #endif
 #ifdef BENCH
-    bench::load();
+    bench::load(fields);
+    language = int(bench::value("language", language));
 #endif
     ps2::read_switches();
     auto &options = ps2::g_options;
     options.disc_path = "local.iso";
     options.disc_program = true;
     options.program_path = file;
-    options.language = 1;
-    options.pal = PAL_DISC;
+    options.language = unsigned(language);
+    options.pal = edition.pal;
     options.rate_forced = true;
     options.memcard_path = card;
 #ifdef BENCH
@@ -295,8 +329,8 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     ps2::set_pad_connected(0, true);
     Audio audio;
     if (audio.prime <= 0) return "Cannot open 48 kHz stereo audio. Check the output device and reopen.";
-    __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d", BOOT_FILE,
-                        gpu::mode() == gpu::Mode::primary, audio.prime > 0);
+    __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d, %d Hz", file.c_str(),
+                        gpu::mode() == gpu::Mode::primary, audio.prime > 0, fields);
 #ifdef BENCH
     if (auto why = bench::begin(); !why.empty()) return why;
     Render render(bench::value("split", 0));
@@ -311,7 +345,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     report::say("Sound: %d frames ready before the start, buffer %d of %d, burst %d", audio.prime,
                 AAudioStream_getBufferSizeInFrames(audio.stream), AAudioStream_getBufferCapacityInFrames(audio.stream),
                 AAudioStream_getFramesPerBurst(audio.stream));
-    report::Session session(PAL_DISC ? 50 : 60);
+    report::Session session(fields);
 #ifdef ORDERED_RENDERER
     if (render.worker.joinable() && render.vectors.joinable()) {
         session.vectors = render.vectors.native_handle();
@@ -345,7 +379,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 #ifdef BENCH
         if (!bench::field(render, audio)) { next = Clock::now(); return; }
 #endif
-        next += std::chrono::nanoseconds(1000000000 / (PAL_DISC ? 50 : 60));
+        next += std::chrono::nanoseconds(1000000000 / fields);
         const auto now = Clock::now();
         const auto waited = std::exchange(audio.waited, {});
 #ifdef ORDERED_RENDERER
@@ -380,13 +414,13 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 #define JNI(type) extern "C" JNIEXPORT type JNICALL
 JNI(jstring) Java_org_pipeknight_mobile_Driver_boot(JNIEnv *env, jclass cls, jint fd, jstring card,
                                                    jboolean vulkan, jboolean racing, jboolean skip,
-                                                   jboolean half) {
+                                                   jboolean half, jint language) {
     auto chars = env->GetStringUTFChars(card, nullptr);
     if (!chars) return nullptr;
     std::string save(chars);
     env->ReleaseStringUTFChars(card, chars);
     try {
-        auto reason = play(env, cls, fd, save, vulkan, racing, skip, half);
+        auto reason = play(env, cls, fd, save, vulkan, racing, skip, half, language);
         if (env->ExceptionCheck()) return nullptr;
         return env->NewStringUTF(reason.empty() ? "Session ended." : reason.c_str());
     } catch (const std::exception &) {

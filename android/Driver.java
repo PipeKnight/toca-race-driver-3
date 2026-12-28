@@ -16,25 +16,19 @@ import android.widget.*;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 public final class Driver extends Activity implements SurfaceHolder.Callback {
     static { System.loadLibrary("driver"); }
-    private static native String boot(int fd, String card, boolean vulkan, boolean racing, boolean skip, boolean half);
+    private static native String boot(int fd, String card, boolean vulkan, boolean racing, boolean skip, boolean half, int language);
     private static native void state(int mode);
     private static native void screen(Surface surface);
     private static native void note(String phone);
     private static native void input(int buttons, int steer, int left, int right, int brake, int gas);
     private static final String[] STEERING = {"drag", "tilt", "buttons"};
 
-    private static boolean matches(ByteBuffer elf) throws NoSuchAlgorithmException {
-        MessageDigest hash = MessageDigest.getInstance("SHA-256");
-        hash.update(elf);
-        StringBuilder text = new StringBuilder();
-        for (byte b : hash.digest()) text.append(String.format("%02x", b & 255));
-        return BuildDisc.SHA.equals(text.toString());
-    }
+    /** The native code asks for the sum of the disc's boot program (programs.hpp). */
+    private static String digest(ByteBuffer program) throws NoSuchAlgorithmException { return Discs.digest(program); }
 
     private LinearLayout menu;
     private TouchView controls;
@@ -272,6 +266,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
         running = true;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         boolean gpu = vulkan.isChecked(), triggers = racing.isChecked(), fewer = skip.isChecked(), cool = half.isChecked();
+        int language = Discs.language(java.util.Locale.getDefault().getLanguage());
         menu.setVisibility(View.GONE);
         fullscreen();
         controls.begin(STEERING[getPreferences(MODE_PRIVATE).getInt("steering", 0)]);
@@ -285,7 +280,7 @@ public final class Driver extends Activity implements SurfaceHolder.Callback {
                 File card = new File(getFilesDir(), "card.ps2");
                 try { NewCard.put(getAssets().open("card.bin"), card); }
                 catch (IOException e) { /* the game formats a blank card itself */ }
-                reason = boot(file.getFd(), card.getPath(), gpu, triggers, fewer, cool);
+                reason = boot(file.getFd(), card.getPath(), gpu, triggers, fewer, cool, language);
             } catch (Exception e) {
                 reason = "Could not read the disc image. Choose a local file.";
             }

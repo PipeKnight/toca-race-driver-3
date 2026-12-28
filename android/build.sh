@@ -5,6 +5,7 @@ umask 077
 src=$(cd "$(dirname "$0")" && pwd)
 cd "$src/.."
 source "$src/game.env"
+grep -Fq "\"$elf_sha\"" "$src/programs.hpp"      # the reference disc of game.env is one of the programs
 abi=arm64-v8a
 flavor=preview
 renderer=
@@ -109,7 +110,7 @@ if [[ -n $renderer ]]; then source "$renderer/interactive/build.sh"; fi
 "$target-linux-android28-clang++" -std=c++20 -O2 -fPIC -shared -static-libstdc++ \
     -Wl,-z,max-page-size=16384,-z,defs,-s,-soname,libdriver.so \
     "${defines[@]}" -I"$engine/runtime/include" -I"$engine/runtime/src" -DPS2_GPU \
-    "-DBOOT_FILE=\"$boot\"" "-DARCHIVE_NAME=\"$archive\"" "-DPAL_DISC=$pal" \
+    "-DARCHIVE_NAME=\"$archive\"" \
     -I"$shared" -I"$shared/touch" -I"$shared/touch/gt3" -I"$chdr/include" \
     "$src/driver.cpp" "$work/chdr.o" "$shared"/touch/gt3/input/*.cpp "$shared"/touch/gt3/base/*.cpp "${libs[@]}" "$work/native/libps2runtime.a" \
     "$work/wgpu/lib/libwgpu_native.a" -laaudio -landroid -llog -ldl -o "$work/libdriver.so"

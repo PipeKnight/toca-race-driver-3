@@ -6,8 +6,8 @@ The artifact expires after seven days. The job has read-only repository access a
 
 ## Test on a device
 
-Use Android 9 or later and your own disc as an ISO or a CHD in local storage. The exact boot file
-and SHA-256 are in [game.env](game.env). The app checks the boot executable and archive names.
+Use Android 9 or later and your own disc as an ISO or a CHD in local storage. The app takes
+a disc when its boot program is one of those in [programs.hpp](programs.hpp), whatever the file is called. See [Disc editions](#disc-editions).
 It reads the image in place on every run. Make a CHD with `chdman createdvd`; it needs about half the space.
 Extracted folders and other revisions are not supported here.
 
@@ -48,6 +48,26 @@ CI checks the pad protocol and package structure. A separate x86-64 build must s
 survive an in-place reinstall, reject an invalid ISO selected through the Android file picker
 and restart before the ARM64 artifact is built. These checks do not measure gameplay,
 save reload, controller response in a race or continuous audio.
+
+## Disc editions
+
+The translated code belongs to one boot program. Several editions of the game can hold the same one, and the app runs them all. The library
+has room for more programs than one: [programs.hpp](programs.hpp) says how to add one.
+
+| Disc | Field rate | State |
+|---|---|---|
+| `SLUS-21182` 1.02, America | 60 Hz | the disc of the acceptance |
+| `SLES-53087` 1.01, Europe | 50 Hz | the same boot program, byte for byte; not raced on a phone yet |
+| `SLES-53088`, DTM Race Driver 3 | 50 Hz | a public list gives its program the same CRC, so it should start; not tried |
+| `SLES-53089`, Australia; `SLPM-66881` and `SLPM-55046`, Japan | 50 Hz; 60 Hz | program unknown |
+
+A disc with another program is refused with its serial number, version and the first eight digits of its program's SHA-256. Those are what a
+request for another edition needs. The field rate comes from `VMODE` in `SYSTEM.CNF` ([edition.hpp](edition.hpp)). The game gets the
+phone's language if it is English, French, German, Italian or Spanish, and English otherwise. The game keeps the saves of each edition
+under a name of their own on the same memory card.
+
+`c++ -std=c++20 android/edition_test.cpp -o edition-test && ./edition-test` checks the reading of `SYSTEM.CNF` and the table of programs. Packaging runs
+[DiscTest.java](DiscTest.java), which also takes boot programs of your own as arguments.
 
 ## Local preparation
 
@@ -92,7 +112,7 @@ bash android/build.sh --renderer "$renderer" --translations "$HOME/toca-android/
 
 The last command checks the exact private EE and VU inputs listed in the shared sources
 and produces a `personal` build. Unknown vector programs still use the interpreter.
-The renderer uses ReuseFeedback for PAL and TapsTour for NTSC.
+The renderer and the vector programs belong to the game, not to the field rate: `FeedbackStack` for TOCA Race Driver 2, `TourStack` for TOCA Race Driver 3.
 
 `RELEASE=1` with `--translations` makes the package for players: the plain package ID, `version` from `game.env`, no development
 text. It publishes nothing. `NATIVE_ONLY=1` stops after `libdriver.so` and needs only the NDK, for a machine without the SDK or the key.
