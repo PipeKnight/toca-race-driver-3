@@ -258,7 +258,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     const bool archives = index && index->size && data && data->size;
     // The boot program alone decides: discs of several countries hold the same one under different names.
 #ifdef BENCH_HOST
-    const mobile::Program *program = mobile::programs;          // no Java here to ask
+    const mobile::Program *program = &mobile::programs[bench::value("program", 0)];      // no Java here to ask
 #else
     auto digest = env->GetStaticMethodID(activity, "digest", "(Ljava/nio/ByteBuffer;)Ljava/lang/String;");
     auto bytes = env->NewDirectByteBuffer(elf.data(), jlong(elf.size()));
