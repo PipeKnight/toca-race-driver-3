@@ -4,6 +4,16 @@
 
 On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
 
+## Changes in v1.1.1
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.1)
+
+On Apple Silicon, the new macOS ZIP puts the RecompLauncher profile next to the app. It tells the launcher which app to open for setup and play, so it can find the memory cards in the managed data folder. The DMG remains available for standalone installs. Existing save filenames and locations are unchanged.
+
+This build also updates how the recompiler handles VU0 arithmetic flags at the end of a block.
+
+This is a desktop update. [Android v1.1.0](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) is unchanged.
+
 ## Changes in v1.1.0
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) · [release notes](docs/RELEASE-1.1.0.md)
