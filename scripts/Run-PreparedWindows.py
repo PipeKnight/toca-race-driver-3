@@ -98,6 +98,7 @@ def read_identity(disc, backend, config):
 
 
 def warm_intro_vu(disc, compiler, runner, cache, report_progress):
+    """Return False when the race could not be prepared. The game then compiles it during play."""
     vu = cache / 'vu'
     marker = vu / '.intro-vu1-v1'
     libraries = {path.name for path in vu.glob('????????-*.dll') if path.is_file() and path.stat().st_size > 0}
@@ -108,7 +109,7 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
             except UnicodeError:
                 previous = set()
             if previous and previous <= libraries:
-                return
+                return True
             marker.unlink(missing_ok=True)
 
         if report_progress:
@@ -137,7 +138,7 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
             log = cache / 'intro-vu1.log'
             with log.open('wb') as output:
                 subprocess.run(command, cwd=work, env=env, stdout=output,
-                               stderr=subprocess.STDOUT, timeout=180, check=True,
+                               stderr=subprocess.STDOUT, timeout=600, check=True,  # a slow PC draws the race slowly
                                creationflags=subprocess.CREATE_NO_WINDOW)
             compiled = sorted(built.glob('????????-*.dll'))
             if not compiled or any(not item.stat().st_size for item in compiled) or 'stopped after 4100 frames' not in log.read_text(encoding='utf-8', errors='replace'):
@@ -149,9 +150,11 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
             committed = work / marker.name
             committed.write_text(''.join(f'{library.name}\n' for library in compiled), encoding='ascii')
             committed.replace(marker)
+        return True
     except (OSError, UnicodeError, subprocess.SubprocessError) as error:
         print(f'Introductory race warm-up could not finish. Live compilation remains available. {error}',
               file=sys.stderr)
+        return False
 
 
 def report_video(log_path, requested):
@@ -506,8 +509,9 @@ def main():
                 marker.write_text(game, encoding='ascii')
 
             cache = args.DataDirectory / 'cache' / 'runtime' / key / game
+            prepared = True
             if reference and not args.Direct and (args.SetupOnly or needs_build):
-                warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
+                prepared = warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
             if not args.Direct:
                 # The graphics driver compiles the shaders now and not behind a black window. Its result never stops the setup.
                 command = [sys.executable, '-B', '-I', SUPPORT / 'Warm-Card.py', '--disc', disc, '--runner', runner, '--compiler', compiler,
@@ -515,7 +519,8 @@ def main():
                 subprocess.run(command, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
 
         if args.SetupOnly:
-            print('progress 1 Ready to play')
+            print('progress 1 Ready to play' if prepared else
+                  'progress 1 Setup complete. Cache preparation failed. First launch will compile during play.')
             return 0
 
         return start_runner(args, disc, compiler, runner, cache, identity['serial'], identity['video'] == 'PAL', reference)
