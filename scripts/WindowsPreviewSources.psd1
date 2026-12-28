@@ -129,6 +129,7 @@
         'ps2-native-recomp-zzzz-2-slow-seconds.patch'
         'ps2-native-recomp-zzzz-3-driving-keys.patch'
         'ps2-native-recomp-zzzzzz-vu0-exit.patch'
+        'ps2-native-recomp-zzzzzzz-1-host-uploads.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'
