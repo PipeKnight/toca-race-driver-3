@@ -11,19 +11,35 @@
 +++ b/runtime/src/gs/gpu/tiles.cpp
 @@ -5,4 +5,5 @@
  #include "ps2/os.hpp"
-
+ 
 +#include <algorithm>
  #include <chrono>
  #include <cmath>
-@@ -45,4 +46,5 @@
+@@ -40,4 +41,8 @@
+ 
+ struct Geometry {
++    // Positions passed here are unsigned bounds scaled into screen pixels.
++    // Configured tiles are 4, 8 or 16. Keep division for other geometries.
++    int tile_shift = 3;
++    int tile_index(int pixel) const { return tile_shift < 0 ? pixel / tile : pixel >> tile_shift; }
+     int scale = 1, tile = 8, per_row = 128;  // resolution scale, tile size in pixels, tiles along one row of the screen
+     int strips = 0;                           // strips per tile (tile / 2) when the lists are kept per strip, else 0
+@@ -45,4 +50,5 @@
  };
  Geometry g_geo;
 +bool g_sample_spans = false;
  bool g_configured = false;
-
-@@ -130,4 +132,55 @@
+ 
+@@ -104,5 +110,5 @@
+         strip_fill.assign(slots, 0);
+     }
+-    Lists finish_strips(Room room, void *context);
++    Lists finish_strips(Room room, void *context, std::uint32_t total);
+     void add_spans(const std::uint32_t *rec, std::uint32_t lo, std::uint32_t hi, std::uint16_t prim);
+     // A batch in steps: begin, add its shapes in order (all at once, or a part whenever more are drawn: the spans and counts come out the same,
+@@ -130,10 +136,65 @@
  };
-
+ 
 +// Clip a row of sample centers against each triangle half-plane.
 +// Only accept 12.4 coordinates in a small range where every edge product
 +// is an exact float. Keep the original bounds for all other primitives.
@@ -77,18 +93,81 @@
 +
  void Builder::add_spans(const std::uint32_t *rec, std::uint32_t lo, std::uint32_t hi, std::uint16_t prim) {
      const int sc = g_geo.scale, tile = g_geo.tile;
-@@ -136,4 +189,6 @@
+-    const int tx0 = static_cast<int>(lo & 0xFFFFu) * sc / tile, ty0 = static_cast<int>(lo >> 16) * sc / tile;
+-    const int tx1 = (static_cast<int>(hi & 0xFFFFu) * sc + sc - 1) / tile, ty1 = (static_cast<int>(hi >> 16) * sc + sc - 1) / tile;
++    const int tx0 = g_geo.tile_index(static_cast<int>(lo & 0xFFFFu) * sc);
++    const int ty0 = g_geo.tile_index(static_cast<int>(lo >> 16) * sc);
++    const int tx1 = g_geo.tile_index(static_cast<int>(hi & 0xFFFFu) * sc + sc - 1);
++    const int ty1 = g_geo.tile_index(static_cast<int>(hi >> 16) * sc + sc - 1);
      spans.ensure(static_cast<std::size_t>(std::max(ty1 - ty0 + 1, 0)));  // at most one span per tile row
      const int by0 = static_cast<int>(lo >> 16), by1 = static_cast<int>(hi >> 16);  // the box's rows (for the strips, row_with_strips)
 +    if (g_sample_spans && (sc == 1 || sc == 2) && (rec[1] & kKindMask) == 0 &&
 +        sample_spans(spans, rec, lo & 0xFFFFu, by0, hi & 0xFFFFu, by1, prim)) return;
      const auto whole = [&] {
          for (int ty = ty0; ty <= ty1; ++ty) spans.push_back({row_with_strips(ty, by0, by1), static_cast<std::int16_t>(tx0), static_cast<std::int16_t>(tx1), prim});
+@@ -254,5 +315,5 @@
+         }
+         // (ratio 0 keeps every batch per tile, an empty one too)
+-        if (g_geo.strip_ratio > 0.0 && static_cast<double>(strip_total) <= g_geo.strip_ratio * static_cast<double>(total)) return finish_strips(room, context);
++        if (g_geo.strip_ratio > 0.0 && static_cast<double>(strip_total) <= g_geo.strip_ratio * static_cast<double>(total)) return finish_strips(room, context, static_cast<std::uint32_t>(strip_total));
+         for (std::uint32_t n = 0; n < touched_n; ++n) std::memset(strip_count.data() + static_cast<std::size_t>(touched[n]) * kStripSlots, 0, kStripSlots * 4);
+     }
+@@ -277,4 +338,5 @@
+         fill[t] = cursor;
+         cursor += count[t];
++        count[t] = 0;  // scatter uses fill, so retire the counter while it is hot
+     }
+     grown[tiles * 2] = 0;
+@@ -291,5 +353,4 @@
+         }
+     }
+-    for (std::uint32_t n = 0; n < touched_n; ++n) count[touched[n]] = 0;
+     spans.clear();
+     this->touched_n = 0;
+@@ -305,5 +366,5 @@
+ // finish with strips: the tiles in the same order, each with one list per strip (configure in tiles.hpp). A strip's list is its tile's list without the
+ // shapes whose box misses the strip's rows, in the same order.
+-Lists Builder::finish_strips(Room room, void *context) {
++Lists Builder::finish_strips(Room room, void *context, std::uint32_t total) {
+     std::uint32_t *const count = this->count.data();
+     std::uint32_t *const strip_count = this->strip_count.data();
+@@ -314,9 +375,4 @@
+     const Span *const span_list = spans.spans.get();
+     const std::size_t span_count = spans.size();
+-    std::uint32_t total = 0;
+-    for (std::uint32_t n = 0; n < touched_n; ++n) {
+-        const std::uint32_t *const s = strip_count + static_cast<std::size_t>(touched[n]) * kStripSlots;
+-        total += s[0] + s[1] + s[2] + s[3];
+-    }
+     const std::uint32_t tiles = touched_n;
+     const std::uint32_t table = tiles * entry + 2;
+@@ -339,4 +395,6 @@
+         }
+         out[1 + strips] = cursor;
++        count[t] = 0;
++        std::memset(strip_count + static_cast<std::size_t>(t) * kStripSlots, 0, kStripSlots * 4);
+     }
+     grown[tiles * entry] = 0;
+@@ -356,8 +414,4 @@
+             }
+         }
+-    }
+-    for (std::uint32_t n = 0; n < touched_n; ++n) {
+-        count[touched[n]] = 0;
+-        std::memset(strip_count + static_cast<std::size_t>(touched[n]) * kStripSlots, 0, kStripSlots * 4);
+     }
+     spans.clear();
+@@ -626,4 +680,5 @@
+     g_geo.scale = scale;
+     g_geo.tile = tile;
++    g_geo.tile_shift = tile > 0 && (tile & (tile - 1)) == 0 ? __builtin_ctz(static_cast<unsigned>(tile)) : -1;
+     g_geo.per_row = (2048 * scale + tile - 1) / tile;
+     g_geo.strips = strips && (tile == 4 || tile == 8) ? tile / 2 : 0;
 @@ -634,4 +689,5 @@
-
+ 
  int strips() { return g_geo.strips; }
 +void enable_sample_spans(bool enabled) { g_sample_spans = enabled; }
-
+ 
  Lists build_now(const std::uint32_t *prims, std::uint32_t count, Room room, void *context) { return g_own.build(prims, count, room, context); }
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
