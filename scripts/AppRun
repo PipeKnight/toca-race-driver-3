@@ -201,6 +201,14 @@ if [[ ! -x $runner || ! -f $runner.ready ]]; then
     [[ -x $runner ]] || report_build_error
     printf '%s\n' "$game" > "$runner.ready"
 fi
+runtime_cache="$data/cache/runtime/${backend##*/}/$game"
+if ((!direct)); then
+    # The graphics driver compiles the shaders now and not behind a black window. Its result never stops the setup.
+    card_options=()
+    if ((prepare)); then card_options+=(--progress); fi
+    python3 -B -I "$support/Warm-Card.py" --disc "$disc" --runner "$runner" --compiler "$CXX" --cache "$runtime_cache" \
+        --revision "${backend##*/}" --video "$video" "${card_options[@]}" || true
+fi
 flock -u 7
 exec 7>&-
 printf '%s\n' "$disc" > "$data/disc-path.txt"
@@ -213,7 +221,6 @@ if [[ $display != --fullscreen ]]; then display=--window; fi
 if [[ $video == PAL ]]; then extra+=(--pal); fi
 if ((save)); then extra+=(--memcard "$data/toca-$serial.ps2"); fi
 export PS2_VU_CXX=${PS2_VU_CXX:-$CXX}
-runtime_cache="$data/cache/runtime/${backend##*/}/$game"
 if [[ -n $low_profile ]]; then
     export PS2_SCALE=1 PS2_AUTO_SCALE=0 PS2_HW_CHECK_THREADS=0 PS2_NO_VU_THREAD=1
     export PS2_EE_LIVE_JOBS=1 PS2_VU_LIVE_JOBS=1
@@ -225,6 +232,8 @@ if [[ ${PS2_AUTO_SCALE:-0} == 1 ]]; then export PS2_SCALE=2; fi
 export PS2_EE_LIVE=${PS2_EE_LIVE:-"$runtime_cache/ee"}
 export PS2_VU_LIVE=${PS2_VU_LIVE:-"$runtime_cache/vu"}
 if [[ ${RECOMPLAUNCHER:-} == 1 ]]; then export PS2_RECORD=${PS2_RECORD:-0}; fi
+# button layouts of controllers that SDL does not know
+export PS2_PAD_LIST=${PS2_PAD_LIST:-"$support/third_party/gamecontrollerdb/gamecontrollerdb.txt"}
 export TMPDIR="$data/temp"
 mkdir -p -- "$TMPDIR"
 cd -- "$data"

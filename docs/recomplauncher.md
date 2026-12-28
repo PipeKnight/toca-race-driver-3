@@ -52,6 +52,29 @@ Use a Vulkan-capable desktop for hardware rendering. Verify a clean Linux deskto
 - The executables have no self-update path. Managed launches go directly through the profile and disable automatic input recording by default.
 - Upload the original square icon from [store-art](../store-art/) and three distinct 16:9 screenshots captured in a race at 1920×1080 or higher. Keep screenshots outside the downloadable packages.
 
+## Release v1.0.28
+
+Published on 27 December 2026 from `b19a099`, built in [run 51990336873](https://github.com/PipeKnight/toca-race-driver-3/actions/runs/51990336873).
+
+- [x] v1.0.27 on Linux, a complete setup without a compiler of the computer's own: both starts with `--direct` refused.
+- [x] v1.0.28 over that folder, with only the programs that SteamOS has: the setup and two starts with `--direct`. A memory card in the folder stayed as it was. The setup was cut off once by a time limit of the test and continued in the same folder.
+- [x] Pictures of the opening from the same installation, looked at.
+- [x] The finished EXE under Wine: its files, its disc check with the right disc and a wrong one, and no console window beside a stand-in for the game. Wine has no `curl.exe`, so a stand-in took the downloads of the first setup and handed over a wrong archive, which the setup refused.
+- [ ] The whole setup and the game on a real Windows PC, a Steam Deck and a Mac.
+- [ ] Whether the pauses after a save are shorter in this game.
+
+## Launcher Features in RecompLauncher
+
+RecompLauncher counts four features since December 2026. Results out of six in older notes use the previous scale.
+
+On 26 December 2026 the Developer Hub showed 3 of 4 for this game with Easy Setup, Game Settings and Cloud Saves. Straight to Game was missing because the profile did not say what Play opens.
+
+- [x] Start the released v1.0.27 packages with the launcher's own arguments and list every window. The Linux `AppRun` and the Windows EXE under Wine open the game without the disc picker. A small test window stood in for the compiled game. As a control, a normal start of the EXE showed the picker.
+- [x] Add `"opens": "game"` to `start` in `recomplauncher.json` and cover it with a unit test.
+- [x] Close the empty console window that stayed beside the game when RecompLauncher started the Windows EXE. It can still flash at the start. Messages and the exit code reach the launcher as before.
+- [ ] Repeat the start in RecompLauncher on Windows and with the macOS package.
+- [ ] Confirm 4 of 4 on the Hub card. RecompLauncher reads the profile inside the release; v1.0.28 is the first with the entry.
+
 ## Local release checks
 
 The RecompLauncher packaging workflow runs on pull requests and can also be started in GitHub Actions. Its Windows and Linux jobs validate the profile and disc detector and build the portable EXE or Linux tarball, respectively. Gameplay checks use the owner's copies and are run locally.

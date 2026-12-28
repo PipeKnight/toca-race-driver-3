@@ -37,6 +37,14 @@ class FixtureDvd:
         return iter(self.entries)
 
 
+class ProfileTests(unittest.TestCase):
+    def test_play_opens_the_game(self):
+        # --direct skips our disc picker. RecompLauncher counts this as Straight to Game.
+        start = json.loads((HERE.parent / 'recomplauncher.json').read_text(encoding='utf-8'))['start']
+        self.assertEqual('game', start['opens'])
+        self.assertIn('--direct', start['args'])
+
+
 class DiscIdentityTests(unittest.TestCase):
     def test_each_listed_serial_can_select_its_own_executable(self):
         for serial in SERIALS:

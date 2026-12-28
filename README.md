@@ -14,6 +14,44 @@ respective builds.
 
 On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
 
+## Changes in v1.1.0
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) · [release notes](docs/RELEASE-1.1.0.md)
+
+The keyboard is now made for driving. W and S are throttle and brake, A and D or the left and right arrow keys steer, and Space is the handbrake. The brake is no longer on the mouse. If you have changed any keys, yours stay; otherwise the new ones replace the old ones at the next start.
+
+For five seconds at the start the game says **F1: menu and quit**.
+
+Controllers that the game does not know by their model now work. Many get their button layout from the community's list. One that is not on the list joins when you press a button on it. If its buttons are in the wrong places, swap them under **F1 → Change keys → Gamepad buttons**.
+
+A controller that comes back after an empty battery or a loose cable belongs to the same player as before. A message says whose controller is gone or back. The last line under Gamepad buttons, Controllers, lets the players swap.
+
+On Linux without a window manager, full screen now fills the screen.
+
+Setup now also lets the graphics driver compile the game's shaders, so the first start no longer waits for them behind a black window. Setup takes a little longer for it.
+
+On a PC without a graphics card that supports Direct3D 12 or Vulkan, Windows offers only a stand-in driver of its own, and the start could crash in it. The game now leaves that driver alone: the processor draws the picture, and a note on the screen names the cause. That is usually too slow to play, so a card with Direct3D 12 or Vulkan (Metal on a Mac) is still needed.
+
+When the game is too slow, the log now says how busy the processor was and how long the game waited for the graphics card.
+
+Setup runs once more after this update. Your disc and saves stay in place.
+
+## Changes in v1.0.28
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.28)
+
+**Linux:** If RecompLauncher stopped with "Linux tools are missing, outdated or damaged" after a complete setup, this update repairs the installation by itself during its setup, and your memory card stays as it is.
+
+Setup on Linux now also works on systems without `ar` and the other binutils programs, such as SteamOS.
+
+When RecompLauncher starts the game on Windows, no empty console window stays beside it any more. The console can still flash for a moment at the start. The launcher profile now also says that **Play** opens the game directly.
+
+After a save, the copy of the memory card is prepared over several frames instead of all at once. This is meant to shorten the pause that can follow a save.
+
+The Windows, Linux and macOS packages now carry the same icon as the Quiver page.
+
+Setup runs once more after this update. Your disc and saves stay in place.
+
 ## Changes in v1.0.27
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.0.27)
@@ -221,6 +259,8 @@ The original launcher code, build scripts, tests, patch contributions and docume
 
 Upstream code retains its [original notice](patches/LICENSE). Third-party libraries, tools and embedded notices retain their respective licenses. The project license grants no rights to the original game, its data, trademarks, artwork or code generated from a player's copy. Supply your own compatible disc image.
 
+The button layouts of controllers that SDL does not know come from the community's [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) at commit `70f82c2cf9390c3f0add552eb36b60d360c4f91d`, unchanged, under the [zlib licence](third_party/gamecontrollerdb/LICENSE).
+
 ## Steering wheel and pedals
 
 Choose **Wheel and pedals** under Controller layout or launch with
@@ -257,4 +297,4 @@ The four face buttons, both shoulders and both stick clicks share one layout acr
 
 ## Android
 
-[Android ARM64 development builds](android/README.md) target SLUS-21182 v1.02. Android race and audio acceptance is still open.
+The [Android version](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) is for 64-bit ARM phones with Android 9 or later and Vulkan, and takes only SLUS-21182 v1.02. Version 1.1.0 passed its acceptance on 28 December 2026 on one phone, a Xiaomi 13 Ultra. Other phones are untested. [How it is built](android/README.md).

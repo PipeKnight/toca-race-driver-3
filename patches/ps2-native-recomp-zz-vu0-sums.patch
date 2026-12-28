@@ -1,0 +1,61 @@
+--- a/runtime/include/ps2/vu_ops.hpp
++++ b/runtime/include/ps2/vu_ops.hpp
+@@ -767,6 +767,34 @@
+ }
+ PS2_VU_INLINE v4u vsplat(std::uint32_t x) { return v4u{x, x, x, x}; }
+ PS2_VU_INLINE v4u vsel(v4u old, v4u now, v4u mask) { return (now & mask) | (old & ~mask); }
++
++// Match fp::add in four VU0 lanes, including its single alignment guard bit.
++// The host sees only small numbers with ordinary exponents. The exponent
++// fields of the input registers (including 255) are handled as integers.
++PS2_VU_INLINE v4u vadd_exact(v4u a, v4u b) {
++    const v4u sign = vsplat(0x80000000u), frac = vsplat(0x007fffffu);
++    const v4u aa = a & ~sign, bb = b & ~sign;
++    const v4u swap = (v4u)(aa < bb);
++    const v4u hi = vsel(a, b, swap), lo = vsel(bb, aa, swap);
++    const v4u e = (hi & ~sign) >> 23, small = lo >> 23;
++    // Scale the lesser significand by 2^(24 - gap). Conversion to
++    // integer truncates toward zero, even when the signs differ.
++    const v4u gap = e - small;
++    const v4u bits = ((vsplat(151u) - gap) << 23) | (lo & frac) | ((a ^ b) & sign);
++    const v4u aligned = bits & (v4u)(small != 0u) & (v4u)(gap <= 24u);
++    const v4u minor = (v4u)__builtin_convertvector((v4f)aligned, v4i);
++    const v4u sum = (((hi & frac) | vsplat(0x800000u)) << 1) + minor;
++    // Clear just the bits that normalization would discard. Conversion
++    // is now exact, independent of the host rounding mode.
++    const v4u clean = sum & ~((sum >> 24) | (sum >> 25));
++    const v4u norm = (v4u)__builtin_convertvector((v4i)clean, v4f);
++    const v4i exponent = (v4i)(e + (norm >> 23)) - (v4i)vsplat(151u);
++    const v4u magnitude = ((v4u)exponent << 23) | (norm & frac);
++    const v4u packed = vsel(magnitude, ~sign, (v4u)(exponent > 255)) & (v4u)(exponent > 0);
++    const v4u result = ((hi & sign) | packed) & (v4u)(sum != 0u);
++    return vsel(result, a & b & sign, (v4u)(e == 0u));
++}
++
+ 
+ // Four bit-exact VU0 products. Keep the low mantissa bits until normalization.
+ // Host floating-point multiplication rounds and treats exponent 255 as special.
+--- a/recomp/vurecomp_gen.cpp
++++ b/recomp/vurecomp_gen.cpp
+@@ -196,7 +196,8 @@
+     // MUL and MSUB, vu_ops.hpp), without three separate 4-byte stores that the next 16-byte read of the register waits for.
+     const bool outer = kind == Opmula || kind == Opmsub;
+     const bool exact_mul = exact && (kind == Mul || kind == Opmula) && std::popcount(d) >= 3;
+-    const bool vector = exact_mul || (!exact && (kind == Add || kind == Sub || kind == Mul || kind == Madd || kind == Msub || kind == Max || kind == Min || kind == Abs || kind == Ftoi || kind == Itof || outer));
++    const bool exact_sum = exact && (kind == Add || kind == Sub || kind == Madd || kind == Msub || kind == Opmsub) && std::popcount(d) >= 3;
++    const bool vector = exact_sum || exact_mul || (!exact && (kind == Add || kind == Sub || kind == Mul || kind == Madd || kind == Msub || kind == Max || kind == Min || kind == Abs || kind == Ftoi || kind == Itof || outer));
+     const bool arithmetic = kind == Add || kind == Sub || kind == Mul || kind == Madd || kind == Msub || outer;
+     if (target != 0) {
+         u.target = target;
+@@ -264,6 +265,11 @@
+         if (kind == Abs || kind == Itof) reads(fs, d);
+         std::string e;
+         switch (kind) {
++        case Add: if (exact_sum) e = std::format("vadd_exact({}, {})", vs, vb); break;
++        case Sub: if (exact_sum) e = std::format("vadd_exact({}, {} ^ vsplat(0x80000000u))", vs, vb); break;
++        case Madd: if (exact_sum) e = std::format("vadd_exact(vload(r.acc), vmul_exact({}, {}))", vs, vb); break;
++        case Msub: if (exact_sum) e = std::format("vadd_exact(vload(r.acc), vmul_exact({}, {}) ^ vsplat(0x80000000u))", vs, vb); break;
++        case Opmsub: if (exact_sum) e = std::format("vadd_exact(vload(r.acc), vmul_exact(vswz<1, 2, 0, 3>({}), vswz<2, 0, 1, 3>({})) ^ vsplat(0x80000000u))", vs, vb); break;
+         case Mul: if (exact_mul) e = std::format("vmul_exact({}, {})", vs, vb); break;
+         case Opmula: if (exact_mul) e = std::format("vmul_exact(vswz<1, 2, 0, 3>({}), vswz<2, 0, 1, 3>({}))", vs, vb); break;
+         case Max: e = std::format("vmax({}, {})", vs, vb); break;

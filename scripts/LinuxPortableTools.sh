@@ -74,6 +74,9 @@ install_linux_sdk() (
         XDG_CACHE_HOME="$stage/cache" "$manager" --no-rc create --yes --no-pyc \
         --safety-checks enabled --extra-safety-checks -p "$sdk" --file "$spec"
     linux_sdk_core "$sdk" || exit 1
+    # The setup runs Python with -I, which ignores PYTHONDONTWRITEBYTECODE. Let it write its start-up
+    # cache now, or the first run after the receipt changes the folder and --direct refuses to start.
+    "$sdk/bin/python3" -I -c pass
     digest=$(linux_sdk_digest "$sdk")
     printf 'v2 %s %s %s\n' "$spec_hash" "$prefix_hash" "$digest" > "$stage/ready"
     mv -T -- "$stage/ready" "$tools_root/ready"
@@ -130,15 +133,21 @@ select_linux_tools() {
     fi
     wrapper_key=$(sha256sum < "$support/LinuxCompiler.sh" | cut -c1-16)
     sdk_key="$package_key-$wrapper_key"
-    local wrappers="$tools_root/bin-$wrapper_key" fresh
+    # The set has ar and its like under a longer name only, which CMake does not look for.
+    # Systems without binutils would end with CMAKE_AR-NOTFOUND.
+    local wrappers="$tools_root/bin-$wrapper_key" long=x86_64-conda-linux-gnu- fresh name
     [[ ! -L $wrappers ]] || die 3 'Refusing a linked compiler wrapper directory.'
     if [[ ! -x $wrappers/clang++ || -L $wrappers/clang++ ||
-          $(readlink -- "$wrappers/clang") != clang++ || $(readlink -- "$wrappers/pkg-config") != clang++ ]] ||
+          $(readlink -- "$wrappers/clang") != clang++ || $(readlink -- "$wrappers/pkg-config") != clang++ ||
+          $(readlink -- "$wrappers/ar") != "../sdk/bin/${long}ar" ]] ||
           ! cmp -s -- "$support/LinuxCompiler.sh" "$wrappers/clang++"; then
         fresh=$(mktemp -d "$tools_root/.wrappers-XXXXXXXX")
         install -m 755 -- "$support/LinuxCompiler.sh" "$fresh/clang++"
         ln -s -- clang++ "$fresh/clang"
         ln -s -- clang++ "$fresh/pkg-config"
+        for name in ar ranlib nm strip objcopy objdump readelf; do
+            ln -s -- "../sdk/bin/$long$name" "$fresh/$name"
+        done
         if [[ -e $wrappers ]]; then mv -T -- "$wrappers" "$(mktemp -d "$tools_root/previous-XXXXXXXX")/wrappers"; fi
         mv -T -- "$fresh" "$wrappers"
     fi

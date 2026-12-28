@@ -43,10 +43,13 @@ foreach ($source in $sources.Backend, $sources.Chd, $tools.python) {
     $resources[$name] = $archive
 }
 
-foreach ($name in 'Inspect-GameDisc.py', 'Run-PreparedWindows.py', 'PrepareWindows.py', 'WindowsTools.json') {
+foreach ($name in 'Inspect-GameDisc.py', 'Run-PreparedWindows.py', 'PrepareWindows.py', 'Warm-Card.py', 'WindowsTools.json') {
     $resources["support/$name"] = Join-Path $PSScriptRoot $name
 }
 $resources['support/LICENSE'] = Join-Path $root 'LICENSE'
+foreach ($name in 'gamecontrollerdb.txt', 'LICENSE', 'COMMIT') {
+    $resources["support/third_party/gamecontrollerdb/$name"] = Join-Path $root "third_party/gamecontrollerdb/$name"
+}
 $resources['support/recomplauncher.json'] = Join-Path $root 'recomplauncher.json'
 foreach ($name in ($sources.Patches + $sources.ReferencePatches + $sources.SetupPatches + 'LICENSE')) {
     $resources["support/patches/$name"] = Join-Path $root "patches\$name"

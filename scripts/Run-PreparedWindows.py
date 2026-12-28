@@ -404,6 +404,8 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
     if env.get("PS2_AUTO_SCALE") == "1":
         env["PS2_SCALE"] = "2"
     env.update(PS2_VU_CXX=str(compiler), TEMP=str(temp), TMP=str(temp))
+    # button layouts of controllers that SDL does not know
+    env.setdefault("PS2_PAD_LIST", str(Path(__file__).resolve().parent / "third_party/gamecontrollerdb/gamecontrollerdb.txt"))
     for engine in ('EE', 'VU'):
         name = f'PS2_{engine}_LIVE'
         if not env.get(name):
@@ -506,6 +508,11 @@ def main():
             cache = args.DataDirectory / 'cache' / 'runtime' / key / game
             if reference and not args.Direct and (args.SetupOnly or needs_build):
                 warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
+            if not args.Direct:
+                # The graphics driver compiles the shaders now and not behind a black window. Its result never stops the setup.
+                command = [sys.executable, '-B', '-I', SUPPORT / 'Warm-Card.py', '--disc', disc, '--runner', runner, '--compiler', compiler,
+                           '--cache', cache, '--revision', key, '--video', identity['video'], *(['--progress'] if args.SetupOnly else [])]
+                subprocess.run(command, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
 
         if args.SetupOnly:
             print('progress 1 Ready to play')
