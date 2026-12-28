@@ -8,8 +8,8 @@ import tempfile
 import zipfile
 
 GAME = "toca-race-driver-3"
-REV = "ead305f033643cf9d3239cf90acc2fb676a5052e"
-SHA256 = "dfd1a339cc0daf5fcd40b54c83e05f8aa28798e4eb9e336ece203447ea43257f"
+REV = "66b45270e204a3ab83f134ead6c286b1915c12f9"
+SHA256 = "2e78264b25d8d5cda68b81daf56e98df26909d033e69388277a717caef6237d4"
 ROOT = Path(__file__).resolve().parents[1]
 NAME = f"ps2-native-recomp-{REV}"
 

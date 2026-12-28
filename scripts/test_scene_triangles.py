@@ -1,23 +1,53 @@
-"""Check the batch selection compiled from the distributed 6x renderer patch."""
+"""Check the 6x shader and compile the batch guards from the pinned ps2nr SDK."""
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
+
+
+def renderer():
+    sdk = runpy.run_path(str(Path(__file__).with_name("ps2nr_sdk.py")))
+    with tempfile.TemporaryDirectory() as folder:
+        archive = sdk["obtain"](Path(folder) / "backend.zip")
+        with zipfile.ZipFile(archive) as z:
+            root = sdk["NAME"] + "/"
+            if z.read(root + "PIPEKNIGHT").decode().splitlines() != [sdk["GAME"], sdk["REV"]]:
+                raise ValueError("Wrong game or ps2nr revision")
+            return tuple(z.read(root + "runtime/src/gs/gpu/" + name).decode("utf-8")
+                         for name in ("gpu.cpp", "gs.wgsl"))
 
 
 class SceneTriangles(unittest.TestCase):
-    def test_batch_and_worker_bounds(self):
-        patches = Path(__file__).resolve().parents[1] / "patches"
-        patch, = patches.glob("*-axis.patch")
-        code = "\n".join(line[1:] for line in patch.read_text(encoding="utf-8").splitlines()
-                         if line.startswith("+") and not line.startswith("+++"))
+    @classmethod
+    def setUpClass(cls):
+        cls.code, cls.shader = renderer()
+
+    def test_pipelines(self):
+        code = self.code
         self.assertIn('set(scene, "SCENE_TRIANGLES", 1.0);', code)
-        self.assertIn("g_scene_triangles = make_pipeline(kRaster, true, false, true);", code)
+        self.assertIn("variant.scene = make_pipeline(kRaster, true, false, true);", code)
+        self.assertIn('checked_scale_step("scene triangles"', code)
+        self.assertIn("std::swap(variant.scene, set.scene);", code)
+        self.assertIn("std::swap(a.scene, b.scene);", code)
         self.assertIn("std::swap(scene, g_scene_triangles);", code)
         self.assertIn("if (scene) wgpuComputePipelineRelease(scene);", code)
         self.assertEqual(code.count("c.scene != current_scene"), 2)
+        self.assertEqual(code.count("current_scene = c.scene;"), 2)
+        self.assertIn("check_scene(b, rec, flags, v);", code)
+        self.assertIn("check_scene(b, dst, flags, v + i);", code)
+        self.assertIn("b.prims.clear();\n    b.scene = true;", code)
+        self.assertIn("override SCENE_TRIANGLES: bool = false;", self.shader)
+        self.assertIn("select(data[p + 1u] & 0xFFu, 0u, SCENE_TRIANGLES)", self.shader)
+        self.assertIn("let rect = !SCENE_TRIANGLES &&", self.shader)
+        self.assertIn("upscaled_source = !SCENE_TRIANGLES &&", self.shader)
+        self.assertIn("self_tex = (data[p + 1u] & 0x200u)", self.shader)
+
+    def test_batch_and_worker_bounds(self):
+        code = self.code
         first = code.index("    if (b.scene && g_scene_triangles)")
         guard = code[first:code.index("\n    }", first)+6]
         first = code.index("    const bool scene = g_scene_triangles")
@@ -57,6 +87,22 @@ int main() {
     assert(!eligible(0,2,scene,true,false,true));
     assert(!eligible(kUpscaledSource,2,scene));
     for (unsigned kind=1; kind<=3; ++kind) assert(!eligible(kind,2,scene));
+    unsigned rejected = 0;
+    for (unsigned shape=0; shape<27*27*27; ++shape) {
+        Vertex tri[3]{};
+        unsigned x=0, y=0, z=0, value=shape;
+        for (auto &point : tri) {
+            point = {value%3, value/3%3, value/9%3};
+            value /= 27;
+            x |= 1u << point.x;
+            y |= 1u << point.y;
+            z |= 1u << point.z;
+        }
+        const bool selected = eligible(0,2,tri);
+        assert(selected == (x == 7 || y == 7 || (z & (z-1)) != 0));
+        if (!selected) ++rejected;
+    }
+    assert(rejected == 1323);
     g_live=true;
     assert(!eligible(0,2,scene));
     g_live=false;
