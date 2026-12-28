@@ -13,13 +13,14 @@ def inspect(image, serials, archive):
     entries = {}
     for entry in image.files():
         name, _, sector, length = entry
+        name = name.upper()
+        # A cut image still starts, and the game waits for ever for what lies behind its end. A copy may lack the padding there.
+        if length and sector * 2048 + length > image.size and not name.rpartition('/')[2].startswith('DUMMY'):
+            raise ValueError(f'This disc image is incomplete: the DVD ends before {name}. Copy the disc or the image again.')
         if '/' in name:
             continue
-        name = name.upper()
         if name in entries:
             raise ValueError(f'More than one root entry is named {name}.')
-        if sector * 2048 + length > image.size:
-            raise ValueError(f'The DVD ends before {name}.')
         entries[name] = (sector * 2048, length)
 
     def read(name, limit):
