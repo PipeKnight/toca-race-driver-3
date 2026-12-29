@@ -130,6 +130,11 @@
         'ps2-native-recomp-zzzz-3-driving-keys.patch'
         'ps2-native-recomp-zzzzzz-vu0-exit.patch'
         'ps2-native-recomp-zzzzzzz-1-host-uploads.patch'
+        'ps2-native-recomp-zzzzzzzz-2-complete-downloads.patch'
+        'ps2-native-recomp-zzzzzzzz-3-setup-progress.patch'
+        'ps2-native-recomp-zzzzzzzz-4-runtime-progress.patch'
+        'ps2-native-recomp-zzzzzzzz-5-sound-driver.patch'
+        'ps2-native-recomp-zzzzzzzz-6-silent-clock.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

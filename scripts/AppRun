@@ -115,7 +115,17 @@ exec 7>"$setup/setup.lock"
 flock -n 7 || die 3 'Another instance is preparing the local build.'
 export CXX=${CXX:-$(command -v clang++-18 || command -v clang++ || true)}
 if [[ -n $low_profile ]]; then export PS2_JOBS=2; fi
-export PS2_PORT_DIRECT_ISO=1 PS2_JOBS=${PS2_JOBS:-6}
+# One compiler for each thread of the processor, and never more than the memory can hold: 1 GB for each.
+if [[ -z "${PS2_JOBS:-}" ]]; then
+    jobs=$(nproc 2>/dev/null || echo 4)
+    memory=$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1048576 / 1 }' /proc/meminfo 2>/dev/null || true)
+    if [[ -n "$memory" ]] && (( memory < jobs )); then jobs=$memory; fi
+    if (( jobs > 6 )); then jobs=6; fi
+    if (( jobs < 1 )); then jobs=1; fi
+    export PS2_JOBS=$jobs
+fi
+export PS2_PORT_DIRECT_ISO=1 PS2_KEEP_DOWNLOADS=1
+if ((prepare)); then export PS2_PROGRESS=1; fi
 export GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
@@ -195,8 +205,9 @@ game="$game_prefix-$serial-$elf"
 runner="$backend/build/native-$game/ps2run"
 if [[ ! -x $runner || ! -f $runner.ready ]]; then
     ((!direct)) || die 3 'Run --prepare for this disc first.'
-    progress 0.25 "Recompiling ${serial^^}"
-    build_runner "$game" > "$log" 2>&1 || report_build_error
+    progress 0.15 "Recompiling ${serial^^}"
+    # The lines with the progress go to the launcher, everything goes to the log.
+    build_runner "$game" 2>&1 | tee "$log" | { grep --line-buffered '^progress ' || true; } || report_build_error
     [[ -x $runner ]] || report_build_error
     printf '%s\n' "$game" > "$runner.ready"
 fi
