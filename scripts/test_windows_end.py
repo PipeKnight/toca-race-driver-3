@@ -27,6 +27,15 @@ static class Helper {
     }
 }"""
 
+# In place of ToolIntegrity.cs, which knows the real tools by their checksums: the made-up python.exe counts as right, and no other tool is asked for.
+NO_PINS = r"""
+using System.Collections.Generic;
+public static class ToolIntegrity {
+    public static IEnumerable<string> ToolNames { get { return new[] { "python" }; } }
+    public static void CheckRoot(string portable) {}
+    public static bool Matches(string root, string name) { return true; }
+}"""
+
 
 @unittest.skipUnless(os.name == "nt", "Windows .NET Framework launcher")
 class WindowsEndTests(unittest.TestCase):
@@ -37,7 +46,7 @@ class WindowsEndTests(unittest.TestCase):
         root = cls.root = Path(cls.folder.name)
         build = (SCRIPTS / "New-WindowsPreview.ps1").read_text(encoding="utf-8")
         sources = [SCRIPTS / name for name in re.findall(r"\$PSScriptRoot '(\w+\.cs)'", build) if name != "ToolIntegrity.cs"]
-        (root / "NoPins.cs").write_text("internal static class ToolIntegrity { public static void Verify(string portable) {} }")
+        (root / "NoPins.cs").write_text(NO_PINS)
         (root / "Helper.cs").write_text(HELPER)
         (root / "Launch-Windows.ps1").write_text(f"& '{root / 'helper.exe'}'\n", encoding="utf-8-sig")
         for name in DIRECT:
@@ -47,7 +56,7 @@ class WindowsEndTests(unittest.TestCase):
         python.parent.mkdir(parents=True)
         compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         for command in (["/out:helper.exe", "Helper.cs"], [f"/out:{python}", "Helper.cs"],
-                        ["/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", *(f"/resource:{name},support/{name},private" for name in ("Launch-Windows.ps1", *DIRECT)),
+                        [*re.findall(r"/reference:[\w.]+", build), "/reference:System.Drawing.dll", *(f"/resource:{name},support/{name},private" for name in ("Launch-Windows.ps1", *DIRECT)),
                          "/out:launcher.exe", *sources, "NoPins.cs"]):
             subprocess.run([compiler, "/nologo", "/platform:x64", *command], cwd=root, check=True)
         kernel = cls.kernel = ctypes.WinDLL("kernel32")
