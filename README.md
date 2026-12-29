@@ -30,6 +30,25 @@ Setup builds the game once more after this update, so keep the disc image at han
 
 This is a desktop update. [Android v1.1.0](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) is unchanged.
 
+### Release v1.1.3
+
+Published on 29 December 2026 from `78e6019`, built in [run 52527490195](https://github.com/PipeKnight/toca-race-driver-3/actions/runs/52527490195). The commits after it are not part of this version.
+
+Checked with the finished files and the European disc `SLES-53087`, on Linux with an NVIDIA card:
+
+- [x] Checksums, and the contents of the packages against the commit.
+- [x] The update from the published v1.1.2: memory card and keys stayed as they were, and a quick save from v1.1.2 still loads.
+- [x] The whole setup, two starts, the preparation of the graphics card and a start with each of the 36 choices of the launcher settings.
+- [x] A new profile, the last lap at Oschersleben that starts the career, against 19 cars, and the save after it: 100 of 100 pictures, the sound and the memory card are the same as in v1.1.2. The program only held the throttle and then retired from the race in the pause menu.
+- [x] A restart with this card: the game loads the profile and goes on after this race. 42 of 42 pictures and the sound are the same too.
+- [x] The finished EXE under Wine: its disc check with the right disc and a wrong one, and the begin of the setup.
+- [x] Why some sounds of another test drive started up to 44 ms earlier or later, with v1.1.2 too. It was my test, not the game. The test pressed the buttons in real time, so a press could reach the game one picture later. With each press set at an exact picture, no sound is off by 5 ms or more.
+- [ ] Why a few sounds in the race of that drive still move by about 0.1 ms from run to run, with v1.1.2 too. The memory card makes no difference. The race above does not show it.
+- [ ] A race driven to its end.
+- [ ] The whole setup and the game on a real Windows PC, a Steam Deck and a Mac.
+- [ ] The other disc editions.
+- [ ] AMD and Intel graphics cards, real controllers and wheels.
+
 ## Changes in v1.1.2
 
 On Windows, if Direct3D 12 falls back to the older FXC shader compiler, startup now skips shaders for unused resolutions. The first manual switch to a different scale can take longer. Auto keeps its fast return to 1×. DXC, Vulkan and Metal keep their existing behavior.
