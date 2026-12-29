@@ -97,7 +97,38 @@ def read_identity(disc, backend, config):
         return inspect(image, serials, config['archive'])
 
 
+def still_loads(disc, compiler, runner, cache, names):
+    """Whether this runner takes the prepared libraries. A runner removes what a version with other generated code made, so it gets copies."""
+    stamp = runner.stat()
+    checked = f'{runner} {stamp.st_size} {stamp.st_mtime_ns}\n'
+    note = cache / '.easy-setup-loads'
+    try:
+        if note.read_text(encoding='utf-8') == checked:
+            return True
+    except (OSError, UnicodeError):
+        pass
+    with tempfile.TemporaryDirectory(prefix='loads-', dir=cache) as directory:
+        work = Path(directory)
+        (work / 'vu').mkdir()
+        for name in names:
+            shutil.copyfile(cache / 'vu' / name, work / 'vu' / name)
+        env = {key: value for key, value in os.environ.items() if not key.upper().startswith(('PS2_', 'SDL_')) or key.upper() == 'PS2_DVD_READER'}
+        env.update(PS2_VU_LIVE=str(work / 'vu'), PS2_VU_CXX=str(compiler), PS2_EE_LIVE='0', PS2_TOCA_EFU_TIMING='1', PS2_GS='soft',
+                   TEMP=directory, TMP=directory)
+        command = [str(runner), '--disc', str(disc), '--game-dir', directory, '--no-record', '--memcard', str(work / 'scratch.ps2'), '--frames', '2']
+        try:
+            subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           check=True, timeout=120, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+        except (OSError, subprocess.SubprocessError):
+            return True  # No answer. The game itself tells more than this check could.
+        if not all((work / 'vu' / name).is_file() for name in names):
+            return False
+    note.write_text(checked, encoding='utf-8')
+    return True
+
+
 def warm_intro_vu(disc, compiler, runner, cache, report_progress):
+    """Return False when the race could not be prepared. The game then compiles it during play."""
     vu = cache / 'vu'
     marker = vu / '.intro-vu1-v1'
     libraries = {path.name for path in vu.glob('????????-*.dll') if path.is_file() and path.stat().st_size > 0}
@@ -107,8 +138,8 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
                 previous = set(marker.read_text(encoding='ascii').split())
             except UnicodeError:
                 previous = set()
-            if previous and previous <= libraries:
-                return
+            if previous and previous <= libraries and still_loads(disc, compiler, runner, cache, previous):
+                return True
             marker.unlink(missing_ok=True)
 
         if report_progress:
@@ -136,8 +167,8 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
                        '--axis', '3370:lx:104:25', '--axis', '3470:lx:151:25']
             log = cache / 'intro-vu1.log'
             with log.open('wb') as output:
-                subprocess.run(command, cwd=work, env=env, stdout=output,
-                               stderr=subprocess.STDOUT, timeout=180, check=True,
+                subprocess.run(command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=output,
+                               stderr=subprocess.STDOUT, timeout=600, check=True,  # a slow PC draws the race slowly
                                creationflags=subprocess.CREATE_NO_WINDOW)
             compiled = sorted(built.glob('????????-*.dll'))
             if not compiled or any(not item.stat().st_size for item in compiled) or 'stopped after 4100 frames' not in log.read_text(encoding='utf-8', errors='replace'):
@@ -149,9 +180,11 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
             committed = work / marker.name
             committed.write_text(''.join(f'{library.name}\n' for library in compiled), encoding='ascii')
             committed.replace(marker)
+        return True
     except (OSError, UnicodeError, subprocess.SubprocessError) as error:
         print(f'Introductory race warm-up could not finish. Live compilation remains available. {error}',
               file=sys.stderr)
+        return False
 
 
 def report_video(log_path, requested):
@@ -490,8 +523,8 @@ def main():
                     raise OSError(PREPARE_FIRST)
                 prepare['prepare_backend'](setup, backend, config, reference)
                 if args.SetupOnly:
-                    print(f"progress 0.25 Recompiling {identity['serial']} {identity['version']}", flush=True)
-                status = prepare['build'](setup, backend, disc, game, config)
+                    print(f"progress 0.15 Recompiling {identity['serial']} {identity['version']}", flush=True)
+                status = prepare['build'](setup, backend, disc, game, config, progress=args.SetupOnly)
                 if status == 2:
                     return 2
                 if status:
@@ -506,8 +539,9 @@ def main():
                 marker.write_text(game, encoding='ascii')
 
             cache = args.DataDirectory / 'cache' / 'runtime' / key / game
+            prepared = True
             if reference and not args.Direct and (args.SetupOnly or needs_build):
-                warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
+                prepared = warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
             if not args.Direct:
                 # The graphics driver compiles the shaders now and not behind a black window. Its result never stops the setup.
                 command = [sys.executable, '-B', '-I', SUPPORT / 'Warm-Card.py', '--disc', disc, '--runner', runner, '--compiler', compiler,
@@ -515,7 +549,8 @@ def main():
                 subprocess.run(command, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
 
         if args.SetupOnly:
-            print('progress 1 Ready to play')
+            print('progress 1 Ready to play' if prepared else
+                  'progress 1 Setup complete. Cache preparation failed. First launch will compile during play.')
             return 0
 
         return start_runner(args, disc, compiler, runner, cache, identity['serial'], identity['video'] == 'PAL', reference)

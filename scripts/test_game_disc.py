@@ -64,6 +64,17 @@ class DiscIdentityTests(unittest.TestCase):
         self.assertEqual(original['layout'], revised['layout'])
         self.assertEqual('NTSC', revised['video'])
 
+    def test_a_cut_image_is_refused_and_one_without_its_padding_is_not(self):
+        disc = FixtureDvd(SERIALS[0])
+        disc.entries += [('NETGUI/BG.RGB', None, 40, 5000)]
+        disc.size = 40 * 2048 + 5000
+        inspect_disc(disc, SERIALS, ARCHIVE)
+        disc.size -= 1
+        with self.assertRaisesRegex(ValueError, 'incomplete.*NETGUI/BG.RGB'):
+            inspect_disc(disc, SERIALS, ARCHIVE)
+        disc.entries[-1] = ('DUMMY.BIN', None, 40, 5000)
+        inspect_disc(disc, SERIALS, ARCHIVE)
+
     def test_other_titles_and_damaged_discs_are_refused(self):
         with self.assertRaisesRegex(ValueError, 'not a recognized retail'):
             inspect_disc(FixtureDvd('SLUS-00000'), SERIALS, ARCHIVE)

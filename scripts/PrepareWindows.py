@@ -1,6 +1,7 @@
 """Prepare the pinned Windows toolchain and native TOCA build."""
 
 import hashlib
+import ctypes
 import json
 import os
 import shutil
@@ -160,7 +161,20 @@ def repair_cmake(tools):
     staged.replace(path)
 
 
-def build(setup, backend, disc, game, config, reader_only=False):
+class MemoryStatus(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint32), ("load", ctypes.c_uint32), ("total", ctypes.c_uint64)] + [(f"other{i}", ctypes.c_uint64) for i in range(6)]
+
+
+def compile_jobs():
+    """One compiler for each thread of the processor, and never more than the memory can hold: 1 GB for each."""
+    if os.getenv("PS2_LOW_SPEC_PROFILE"):
+        return min(2, os.cpu_count() or 1)
+    status = MemoryStatus(size=ctypes.sizeof(MemoryStatus))
+    memory = status.total if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else 4 * 1 * 2**30
+    return max(1, min(8, os.cpu_count() or 1, round(memory / (1 * 2**30))))
+
+
+def build(setup, backend, disc, game, config, reader_only=False, progress=False):
     tools = setup / "tools"
     temp = setup / "temp"
     temp.mkdir(exist_ok=True)
@@ -175,7 +189,7 @@ def build(setup, backend, disc, game, config, reader_only=False):
     env.update(PATH=os.pathsep.join([*(str(tools / part) for part in path), str(Path(os.environ["SystemRoot"]) / "System32")]),
                TEMP=str(temp), TMP=str(temp), MSYSTEM="MINGW64",
                CC=(tools / "llvm-mingw/bin/clang.exe").as_posix(), CXX=(tools / "llvm-mingw/bin/clang++.exe").as_posix(),
-               PS2_JOBS=str(min(2 if os.getenv("PS2_LOW_SPEC_PROFILE") else 8, os.cpu_count() or 1)), PS2_PORT_DIRECT_ISO="1",
+               PS2_JOBS=str(compile_jobs()), PS2_PORT_DIRECT_ISO="1", PS2_KEEP_DOWNLOADS="1", PS2_PROGRESS="1" if progress else "",
                PS2_LIBCHDR_DIR=(backend / config["chd_source"]["Directory"]).as_posix(),
                PS2_PORT_DVD_READER_ONLY="1" if reader_only else "0")
     command = [tools / "mingit/usr/bin/bash.exe", "scripts/port.sh", game, disc.as_posix(), "--native-only", "--no-explore"]

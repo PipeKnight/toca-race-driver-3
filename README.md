@@ -4,6 +4,32 @@
 
 On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
 
+## Changes in v1.1.3
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.3)
+
+**An interrupted setup now recovers.** If setup was closed while it unpacked the graphics library, half of the library stayed behind. Every later setup took it for complete, and the game could not be built. Setup now unpacks each library into a temporary folder and moves it into place only when it is complete. It also replaces a half-unpacked library that an earlier version left behind. I tested this on a real Windows with my Tokyo Xtreme Racer Drift 2 port, which has the same setup.
+
+**Setup shows what it is doing.** The progress used to stay at one number while the game was built. Now each library and the steps of the build have their own line. The first setup can still take long on a slow processor.
+
+**Setup asks less of small computers.** It starts at most one compiler for each thread of the processor, and fewer when there is little memory. Set `PS2_JOBS` to choose the number yourself on Linux.
+
+**Setup keeps the libraries it downloads,** so a later update does not load them again. It checks them each time before it uses them.
+
+**The game starts without a usable sound driver.** It used to quit at once. Now it plays without sound and says so in the log. Without sound, the game keeps its own speed. Both parts come from my Battle Gear 3 port.
+
+**An incomplete disc image** is now refused at the start of setup, for example after an interrupted copy.
+
+**On Windows, setup prepares the introductory race again after an update when it has to.** An update can change how the game compiles parts of itself. What an older version had prepared is then of no use, and setup did not notice. Some steps of the setup also no longer depend on the input that a launcher hands on, which could stop them.
+
+**On Linux with an NVIDIA card,** the game could suddenly drop to a few pictures a second and stay there until you closed it. It could also happen during setup, which then gave up preparing the opening. The game now notices this within a fraction of a second and goes on at its normal speed. This fix comes from my Battle Gear 3 port.
+
+**Setup on a slow Windows PC** now has ten minutes to prepare a race instead of three. If that is not enough, setup finishes and the last line says so. The game then compiles that part while you play.
+
+Setup builds the game once more after this update, so keep the disc image at hand. Your memory card, keys and settings stay.
+
+This is a desktop update. [Android v1.1.0](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) is unchanged.
+
 ## Changes in v1.1.2
 
 On Windows, if Direct3D 12 falls back to the older FXC shader compiler, startup now skips shaders for unused resolutions. The first manual switch to a different scale can take longer. Auto keeps its fast return to 1×. DXC, Vulkan and Metal keep their existing behavior.

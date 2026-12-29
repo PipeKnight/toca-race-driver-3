@@ -1,0 +1,104 @@
+diff --git a/scripts/build_units.sh b/scripts/build_units.sh
+index 4590fcd579ddb34661cd6c2aa08ebd20ee580167..4961442969b78170e07142576bd09792c8017455 100644
+--- a/scripts/build_units.sh
++++ b/scripts/build_units.sh
+@@ -99,21 +99,6 @@ ps2_ninja_report() {
+   tail -n 14 "$log" | cut -c1-300
+ }
+ 
+-# Keeps ninja's output in <ninja.log> and passes its step numbers on as progress, from 0.30 to 0.88, once per hundredth.
+-ps2_ninja_progress() {
+-  local line shown=-1 at
+-  while IFS= read -r line || [ -n "$line" ]; do
+-    printf '%s\n' "$line"
+-    if [[ "$line" =~ ^\[([0-9]+)/([0-9]+)\] ]]; then
+-      at=$(( 30 + 58 * 10#${BASH_REMATCH[1]} / 10#${BASH_REMATCH[2]} ))
+-      if [ "$at" != "$shown" ]; then
+-        shown=$at
+-        printf 'progress 0.%02d Building the game, step %s of %s. The first setup can take long on a slow processor\n' "$at" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >&3
+-      fi
+-    fi
+-  done 3>&1 > "$1"
+-}
+-
+ ps2_ninja() {
+   local dir=$1 log rc round=0 jobs="$ninja_jobs" half keep=
+   shift
+@@ -123,7 +108,7 @@ ps2_ninja() {
+   while :; do
+     rc=0
+     if [ "${PS2_PROGRESS:-}" = 1 ]; then
+-      ninja -C "$dir" $jobs $keep "$@" 2>&1 | ps2_ninja_progress "$log" || rc=${PIPESTATUS[0]}
++      ninja -C "$dir" $jobs $keep "$@" 2>&1 | ps2_ninja_steps "$log" 50 38 'Building the game' || rc=${PIPESTATUS[0]}
+     else
+       ninja -C "$dir" $jobs $keep "$@" > "$log" 2>&1 || rc=$?
+     fi
+diff --git a/scripts/ninja_steps.sh b/scripts/ninja_steps.sh
+new file mode 100644
+index 0000000000000000000000000000000000000000..24b0cc29818aa7dc3a7df5a62b3efafce7d4977a
+--- /dev/null
++++ b/scripts/ninja_steps.sh
+@@ -0,0 +1,16 @@
++# Sourced by setup.sh and port.sh. Every long build of the setup counts its steps for a launcher (PS2_PROGRESS=1).
++# ps2_ninja_steps <log> <from> <width> <words>: keeps ninja's output in <log> and writes its step numbers as progress, from <from> to
++# <from> + <width> hundredths, once per hundredth and at least every ten steps. A run of a few steps is over before anybody reads its number.
++ps2_ninja_steps() {
++  local line shown= said=0 at step
++  while IFS= read -r line || [ -n "$line" ]; do
++    printf '%s\n' "$line"
++    [[ "$line" =~ ^\[([0-9]+)/([0-9]+)\] ]] || continue
++    [ "${BASH_REMATCH[2]}" -ge 10 ] || continue
++    step=$((10#${BASH_REMATCH[1]}))
++    at=$(( $2 + $3 * step / 10#${BASH_REMATCH[2]} ))
++    [ "$at" != "$shown" ] || [ $((step - said)) -ge 10 ] || continue
++    shown=$at; said=$step
++    printf 'progress 0.%02d %s, step %s of %s. The first setup can take long on a slow processor\n' "$at" "$4" "$step" "${BASH_REMATCH[2]}" >&3
++  done 3>&1 > "$1"
++}
+diff --git a/scripts/port.sh b/scripts/port.sh
+index 38f3be0a4862c2a6dec7bd78c150f21cdd3b9b8b..a78069cca5283e212f2abe9f0f0b08ed433178bc 100644
+--- a/scripts/port.sh
++++ b/scripts/port.sh
+@@ -302,6 +302,7 @@ PY
+ esac
+ translate
+ 
++. "$here/ninja_steps.sh"
+ . "$here/runtime.sh"
+ . "$here/build_units.sh"
+ 
+diff --git a/scripts/runtime.sh b/scripts/runtime.sh
+index 5a1d16070bf693fd78560f04b29d0a370e0fd55b..6c2bc1999a794d2c39f64dc0a9b2b6ab04229d23 100644
+--- a/scripts/runtime.sh
++++ b/scripts/runtime.sh
+@@ -31,7 +31,13 @@ runtime_build() {
+     mkdir -p "$dir"
+     cmake -S "$ROOT" -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE="$build_type" "${cxx_flags[@]}" > "$dir/cmake.log" 2>&1 || { tail -30 "$dir/cmake.log"; return 1; }
+   fi
+-  ninja -C "$dir" ${ninja_jobs:-} ps2runtime > "$dir/ninja.log" 2>&1 || { tail -30 "$dir/ninja.log"; return 1; }
++  local rc=0
++  if [ "${PS2_PROGRESS:-}" = 1 ]; then
++    ninja -C "$dir" ${ninja_jobs:-} ps2runtime 2>&1 | ps2_ninja_steps "$dir/ninja.log" 30 20 'Building the runtime' || rc=${PIPESTATUS[0]}
++  else
++    ninja -C "$dir" ${ninja_jobs:-} ps2runtime > "$dir/ninja.log" 2>&1 || rc=$?
++  fi
++  [ "$rc" = 0 ] || { tail -30 "$dir/ninja.log"; return 1; }
+   local built
+   built=$(grep -c ' Building ' "$dir/ninja.log" || true)
+   [ "$built" = 0 ] || echo "runtime: built $built files in ${dir#$ROOT/}"
+diff --git a/scripts/setup.sh b/scripts/setup.sh
+index 2e31be616778f6d461ce4f274052351cf17240ca..575c9d5210b631653a6c9ed18bf6e45081793290 100644
+--- a/scripts/setup.sh
++++ b/scripts/setup.sh
+@@ -58,5 +58,10 @@ cxx_tools=1  # the tools get no AVX2 flags
+ . "$ROOT/scripts/cxx.sh"
+ cmake -S "$ROOT" -B "$ROOT/build/tools" -G Ninja -DCMAKE_BUILD_TYPE=Release "${cxx_flags[@]}" > /dev/null
+ [ "${PS2_PROGRESS:-}" != 1 ] || echo "progress 0.22 Building the translator"
+-ninja -C "$ROOT/build/tools" eerecomp vurecomp
++if [ "${PS2_PROGRESS:-}" = 1 ]; then
++  . "$ROOT/scripts/ninja_steps.sh"
++  ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp 2>&1 | ps2_ninja_steps "$ROOT/build/tools/ninja.log" 22 6 'Building the translator' || { tail -n 30 "$ROOT/build/tools/ninja.log" >&2; exit 1; }
++else
++  ninja -C "$ROOT/build/tools" ${PS2_JOBS:+-j$PS2_JOBS} eerecomp vurecomp
++fi
+ echo "== ready"
