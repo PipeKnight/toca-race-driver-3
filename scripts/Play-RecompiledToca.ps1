@@ -46,7 +46,7 @@ $discPath = (Resolve-Path -LiteralPath $Disc).Path
 $isFolder = Test-Path -LiteralPath $discPath -PathType Container
 $isChd = !$isFolder -and [IO.Path]::GetExtension($discPath) -ieq '.chd'
 $root = Split-Path -Parent $PSScriptRoot
-$backend = Join-Path $root '.tools\ps2-native-recomp-66b45270e204a3ab83f134ead6c286b1915c12f9'
+$backend = Join-Path $root '.tools\ps2-native-recomp-4814ac0986bfa44f2387a50639f03c59c9d61b11'
 
 if (!$DiscIdentity) {
     $sources = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'WindowsPreviewSources.psd1')
