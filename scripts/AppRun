@@ -149,7 +149,7 @@ install_backend() {
         printf '%s  %s\n' "$backend_sha" "$support/sources/backend.zip" "$chd_sha" "$support/sources/libchdr.tar.gz" |
             sha256sum --check --status
         unzip -q "$support/sources/backend.zip" -d "$stage"
-        cd -- "$stage/ps2-native-recomp-4814ac0986bfa44f2387a50639f03c59c9d61b11"
+        cd -- "$stage/ps2-native-recomp-670a54a584f1c17ad9d5a79dc198b5431f2ef1e9"
         find . -type f \( -name '*.sh' -o -name '*.cpp' -o -name '*.hpp' -o -name '*.c' -o \
             -name '*.h' -o -name '*.inc' -o -name CMakeLists.txt \) -exec sed -i 's/\r$//' {} +
         tar -xf "$support/sources/libchdr.tar.gz"
