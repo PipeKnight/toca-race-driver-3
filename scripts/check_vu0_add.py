@@ -78,6 +78,16 @@ int main() {
                   v4u{y|1,y,y|0x7fffff,y|n},
                   v4u{y|n,x,y,x|n});
         }
+        // A 24-bit gap contributes one guard bit. At 25 bits even
+        // the largest fraction contributes nothing. Include exponent 255
+        // and a gap large enough for the biased exponent to wrap.
+        for (unsigned gap : {23u, 24u, 25u, 150u, 151u, 152u, 254u, 255u}) {
+            unsigned lo = ((255u - gap) << 23) | 0x7fffffu;
+            v4u big{0x7f800000u, 0x7fffffffu, 0xff800000u, 0xffffffffu};
+            v4u small{lo, lo | 0x80000000u, lo, lo | 0x80000000u};
+            check(big, small, vsplat(0x3f800000u));
+            check(small, big, vsplat(0x3f800000u));
+        }
         for (unsigned i=0; i<250000; ++i) {
             v4u a{}, b{}, c{};
             for (unsigned j=0; j<4; ++j) {
