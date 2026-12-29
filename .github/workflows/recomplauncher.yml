@@ -42,7 +42,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_second_start.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B -m unittest discover -s scripts -p 'test_windows_end.py'
+          python -B -m unittest discover -s scripts -p 'test_windows_end.py' -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Invoke-WebRequest 'https://recomplauncher.com/schema/recomplauncher.json' -OutFile build/ci/schema.json
           python -m pip install jsonschema==4.23.0
