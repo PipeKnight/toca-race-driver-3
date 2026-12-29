@@ -33,6 +33,7 @@
         'ps2-native-recomp-z-audio-video-start.patch'
         'ps2-native-recomp-z-frame-timer.patch'
         'zz-gpu-timestamp-period.patch'
+        'zz-post-submit-stalls.patch'
         'ps2-native-recomp-z-queue-memory.patch'
         'ps2-native-recomp-z-render-extent.patch'
         'ps2-native-recomp-z-capture-rgb.patch'
