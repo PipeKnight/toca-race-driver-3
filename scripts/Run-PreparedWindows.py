@@ -406,6 +406,17 @@ def configure_display(logs, env):
     return mode
 
 
+def refuse_second_start(card):
+    """The running game holds a lock beside its memory card. A second game would get no card and could not save."""
+    try:
+        with open(f'{card}.lock', 'r+b'):  # a file that a crash left behind can be opened
+            pass
+    except FileNotFoundError:
+        pass
+    except PermissionError:
+        raise OSError('The game is already running. Close it before you start it again.') from None
+
+
 def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
     data = args.DataDirectory
     temp = data / 'temp'
@@ -423,6 +434,7 @@ def start_runner(args, disc, compiler, runner, cache, serial, pal, reference):
             card = 'road-america-dtm.ps2' if args.RoadAmericaDirectory else 'dtm-mod.ps2'
         else:
             card = 'road-america.ps2' if args.RoadAmericaDirectory else f'toca-{serial.lower()}.ps2'
+        refuse_second_start(data / card)
         command.extend(('--memcard', str(data / card)))
     if args.Widescreen or getattr(args, "WideCamera", False):
         command.append('--widescreen')
@@ -481,7 +493,10 @@ def main():
             print('progress 0.05 Preparing the local tools', flush=True)
         with (setup / '.toca-setup.lock').open('a+b') as lock:
             lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise OSError('Another instance is preparing the local build.') from None
             if args.RepairTool and prepare:
                 prepare['install_tools'](setup, args.RepairTool)
             if not inspection_backend.is_dir():
