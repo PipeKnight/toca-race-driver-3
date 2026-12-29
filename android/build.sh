@@ -93,15 +93,30 @@ if [[ ${#args[@]} -gt 0 ]]; then
     libs=("$work/native/libps2game.a")
     defines=(-DPERSONAL)
 fi
+if [[ -n $renderer ]]; then
+    python3 -B "$src/ordered.py" "$work" "$renderer" "$archive" "$translations"
+    defines+=(-DORDERED_RENDERER -I"$renderer/interactive")
+    if [[ -n $translations ]]; then
+        defines+=(-DPERSONAL -DOFFLINE_VU)
+        ordered=$work/ordered
+        libs=("$ordered/libps2game.a")
+        if [[ $archive == RD2 ]]; then
+            libs+=("$ordered/leaf.o" "$ordered/arm64-v8a-toca2-vu.a")
+        else
+            libs+=("$ordered/arm64-v8a-toca3-vu-joint.a")
+        fi
+    fi
+fi
 cmake -G Ninja -S "$engine" -B "$work/native" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-28 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
     -DPS2_WGPU_DIR="$work/wgpu" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
     -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -ffp-contract=off" "${extra[@]}"
-ninja -C "$work/native" -j "$jobs" ps2runtime "${libs[@]##*/}"
+targets=(ps2runtime)
+if [[ ${#args[@]} -gt 0 ]]; then targets+=(ps2game); fi
+ninja -C "$work/native" -j "$jobs" "${targets[@]}"
 chdr=$work/libchdr
 source "$shared/disc/build.sh"
-if [[ -n $renderer ]]; then source "$renderer/interactive/build.sh"; fi
 "$target-linux-android28-clang++" -std=c++20 -O2 -fPIC -shared -static-libstdc++ \
     -Wl,-z,max-page-size=16384,-z,defs,-s,-soname,libdriver.so \
     "${defines[@]}" -I"$engine/runtime/include" -I"$engine/runtime/src" -DPS2_GPU \

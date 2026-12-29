@@ -308,3 +308,9 @@ The four face buttons, both shoulders and both stick clicks share one layout acr
 ## Android
 
 The [Android version](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) is for 64-bit ARM phones with Android 9 or later and Vulkan, and takes only SLUS-21182 v1.02. Version 1.1.0 passed its acceptance on 28 December 2026 on one phone, a Xiaomi 13 Ultra. Other phones are untested. [How it is built](android/README.md).
+
+### Android rendering
+
+The ARM64 build adapts PipeKnight's [ordered strip decoder, frame skipping and
+Vulkan worker](https://github.com/PipeKnight/wrc-rally-evolved/tree/53e68557389db0e2dc4a68f0dfbc9110dd4801ca/android)
+to the native ps2nr draw masks and queue. See [Android checks](android/README.md).

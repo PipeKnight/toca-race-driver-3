@@ -136,7 +136,7 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
                        '--axis', '3370:lx:104:25', '--axis', '3470:lx:151:25']
             log = cache / 'intro-vu1.log'
             with log.open('wb') as output:
-                subprocess.run(command, cwd=work, env=env, stdout=output,
+                subprocess.run(command, stdin=subprocess.DEVNULL, cwd=work, env=env, stdout=output,
                                stderr=subprocess.STDOUT, timeout=180, check=True,
                                creationflags=subprocess.CREATE_NO_WINDOW)
             compiled = sorted(built.glob('????????-*.dll'))

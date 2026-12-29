@@ -80,7 +80,10 @@ bash android/build.sh --renderer "$renderer" --translations "$HOME/toca-android/
 
 The last command checks the exact private EE and VU inputs listed in the shared sources
 and produces a `personal` build. Unknown vector programs still use the interpreter.
-The renderer uses ReuseFeedback for PAL and TapsTour for NTSC.
+The ordered strip decoder feeds ps2nr's native 1× Vulkan batches. The worker
+and picture skipping remain active. The earlier experimental shader variants
+and upload merging are absent from this path. Repeat device performance and
+heat measurements before using this build for a release.
 
 The `translated` Actions job runs only on an owner dispatch from `main` with repository
 variable `TOCA_PRIVATE_RUNNER=enabled`. Use an isolated Linux x64 runner labeled `toca-android`

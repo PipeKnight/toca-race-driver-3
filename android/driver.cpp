@@ -24,6 +24,7 @@ void register_leaf_vu();
 #endif
 #ifdef ORDERED_RENDERER
 #include "ordered_strip.hpp"
+#include "frame_drop.hpp"
 #endif
 
 #ifdef BENCH
@@ -216,7 +217,6 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
 #ifdef ORDERED_RENDERER
     setenv("PS2_SCALE", "1", 1);
     setenv("PS2_EARLY_FIFO", "1", 1);
-    setenv("PS2_PILOT_NATIVE32", "1", 1);
     ordered_strip::mode = !vulkan ? ordered_strip::Control :
         PAL_DISC ? ordered_strip::FeedbackStack : ordered_strip::TourStack;
 #endif
