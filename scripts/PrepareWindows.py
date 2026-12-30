@@ -30,11 +30,12 @@ def verified_tool_archive(setup, stage, spec):
             return source
     target = stage / spec["File"]
     # Windows curl uses Schannel and the OS certificate store, including trust in a fresh Sandbox.
+    # It may read its arguments in the old code page, so it runs inside the folder and gets a plain file name.
     curl = Path(os.environ["SystemRoot"]) / "System32/curl.exe"
     subprocess.run([curl, "--disable", "--fail", "--location", "--silent", "--show-error",
                     "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30",
                     "--speed-limit", "1024", "--speed-time", "45", "--retry", "2",
-                    "--output", target, spec["Url"]], check=True)
+                    "--output", target.name, spec["Url"]], cwd=stage, check=True)
     verify_archive(target, spec)
     return target
 
