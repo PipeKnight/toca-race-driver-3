@@ -72,7 +72,8 @@ def download(name, spec, part, report):
             return
         report.say(f"  downloading {name}, {megabytes(have, total)}")
         by_proxy = ["--proxy", proxy] if proxy and number % 2 else []
-        process = subprocess.Popen(command[:1] + ["--disable", *by_proxy] + command[2:], cwd=part.parent, stderr=subprocess.PIPE)
+        process = subprocess.Popen(command[:1] + ["--disable", *by_proxy] + command[2:], cwd=part.parent,
+                                   stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
         said = grown = time.monotonic()
         try:
             while True:
