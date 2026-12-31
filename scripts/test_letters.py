@@ -20,21 +20,22 @@ class LettersTests(unittest.TestCase):
     def test_curl_gets_only_plain_arguments(self):
         """Windows' curl may read its arguments in the old code page. It runs inside the folder and gets a plain file name."""
         calls = []
+        real = subprocess.Popen
 
         def curl(command, **options):
             calls.append((command, options))
-            (Path(options.get("cwd") or ".") / command[command.index("--output") + 1]).write_bytes(b"tool")
+            return real([sys.executable, "-c", "import sys; open(sys.argv[1], 'wb').write(b'tool')", command[command.index("--output") + 1]], **options)
 
-        spec = {"File": "tool.zip", "Url": "https://example.org/tool.zip", "SHA256": "f08e597f66da6fbc5b14aac6e35aa75ddb93cbb9dbb0f27a7e2ad3ad8e9ef6d6"}
-        with tempfile.TemporaryDirectory(prefix=FOLDER) as folder, mock.patch.object(PrepareWindows.subprocess, "run", curl), \
+        spec = {"File": "tool.zip", "Url": "https://example.org/tool.zip", "Size": 4,
+                "SHA256": "f08e597f66da6fbc5b14aac6e35aa75ddb93cbb9dbb0f27a7e2ad3ad8e9ef6d6"}
+        with tempfile.TemporaryDirectory(prefix=FOLDER) as folder, mock.patch.object(PrepareWindows.subprocess, "Popen", curl), \
                 mock.patch.object(PrepareWindows, "verify_archive"), mock.patch.dict(os.environ, SystemRoot="C:/Windows"):
-            stage = Path(folder) / "stage"
-            stage.mkdir()
-            self.assertEqual(PrepareWindows.verified_tool_archive(Path(folder), stage, spec), stage / "tool.zip")
-            self.assertEqual((stage / "tool.zip").read_bytes(), b"tool")
+            archive, downloaded = PrepareWindows.verified_tool_archive(Path(folder), "tool", spec, PrepareWindows.Reporter())
+            self.assertEqual((archive, downloaded), (Path(folder) / "downloads/tool.zip", True))
+            self.assertEqual(archive.read_bytes(), b"tool")
         (command, options), = calls
         self.assertTrue(all(str(part).isascii() for part in command), command)
-        self.assertEqual(options["cwd"], stage)
+        self.assertEqual(options["cwd"], archive.parent)
 
     @unittest.skipUnless(os.name == "nt", "Windows' own curl")
     def test_a_tool_is_downloaded_and_unpacked_there(self):
