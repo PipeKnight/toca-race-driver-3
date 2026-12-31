@@ -34,6 +34,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_linux_tools.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p 'test_brackets.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_setup_repair.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_start_input.py'
