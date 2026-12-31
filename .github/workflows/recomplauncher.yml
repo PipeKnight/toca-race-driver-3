@@ -78,6 +78,11 @@ jobs:
             throw 'Unexpected checksum for the Windows Python runtime.'
           }
 
+      - name: Install the build tools in an empty folder and time it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python -B scripts/Check-ToolsStep.py
+
       - name: Apply controller patches to fresh upstream source
         shell: pwsh
         run: |
