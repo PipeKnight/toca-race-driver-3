@@ -136,6 +136,7 @@
         'ps2-native-recomp-zzzzzzzz-5-sound-driver.patch'
         'ps2-native-recomp-zzzzzzzz-6-silent-clock.patch'
         'ps2-native-recomp-zzzzzzzzz-3-mip-addresses.patch'
+        'ps2-native-recomp-zzzzzzzzz-4-display-settings.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'
