@@ -48,10 +48,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_windows_end.py' -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Invoke-WebRequest 'https://recomplauncher.com/schema/recomplauncher.json' -OutFile build/ci/schema.json
+          python -B -m unittest discover -s scripts -p 'test_schema.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install jsonschema==4.23.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "import json, jsonschema; from pathlib import Path; jsonschema.validate(json.loads(Path('recomplauncher.json').read_text(encoding='utf-8')), json.loads(Path('build/ci/schema.json').read_text(encoding='utf-8')))"
+          python -B scripts/check_schema.py
           exit $LASTEXITCODE
 
       - name: Fetch pinned sources
