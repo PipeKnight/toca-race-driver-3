@@ -37,7 +37,7 @@ Checked with the finished files and the European disc `SLES-53087`, on Linux wit
 - [x] A second start while the game runs: it is refused, the first game goes on and its memory card stays as it was.
 - [x] Closing the game while it compiles, from the menu and by force: no compiler was left running.
 - [x] The finished EXE under Wine: its version, its disc check with the right disc and a wrong one, and the begin of the setup with its downloads. A stand-in took the place of the game.
-- [ ] The whole setup into an empty folder. It is the same as in the update, which kept its downloads and tools.
+- [x] The files on the public page: all are the checked ones. The AppImage from there did the whole setup into an empty folder and started twice.
 - [ ] Why the scripted drive differs from run to run at that moment.
 - [ ] The speed with a 4K screen. A player reported low speed with v1.1.3 on a fast Windows PC, and the cause is not known yet.
 - [ ] A race driven to its end.
