@@ -6,6 +6,8 @@ On Windows, select **Skip this screen next time** to reuse the current disc when
 
 ## Changes in v1.1.4
 
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.4)
+
 **Display settings in the game.** Press **F1** and choose **Display settings**: full screen, window size, VSync, less input lag and a line with the speed. Your choice is kept in `keys.ini`. A choice in RecompLauncher or on the command line wins, and its line in the menu is then locked. Less input lag needs a computer with some speed to spare.
 
 **On Windows, setup says what it does with the build tools.** A player saw the window stand still at this step. It now shows the megabytes and the files done, and says when no data arrives. An interrupted download goes on where it stopped, also after you closed the window. The first setup says how long it usually takes.
@@ -19,6 +21,29 @@ On Windows, select **Skip this screen next time** to reuse the current disc when
 Setup builds the game once more after this update, so keep the disc image at hand. Your memory card, keys and settings stay.
 
 This is a desktop update. [Android v1.1.0](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) is unchanged.
+
+### Release v1.1.4
+
+Published on 31 December 2026 from `6cb24aa`, built in [run 52936351718](https://github.com/PipeKnight/toca-race-driver-3/actions/runs/52936351718). The commits after it are not part of this version.
+
+Checked with the finished files and the European disc `SLES-53087`, on Linux with an NVIDIA card:
+
+- [x] Checksums, and the contents of the packages against the commit.
+- [x] The update from the published v1.1.3: it builds the game anew. Memory card and keys stayed as they were, a quick save from v1.1.3 still loads, and 6 of 6 pictures are the same as in v1.1.3.
+- [x] Two starts after the update, the preparation of the graphics card and a start with each of the 36 choices of the launcher settings.
+- [x] A new profile, the last lap at Oschersleben that starts the career, against 19 cars, and the save after it: 100 of 100 pictures and the sound are the same as in v1.1.3. The program only held the throttle and then retired from the race in the pause menu.
+- [x] A restart with this card: 36 of 36 pictures and the sound are the same too, and the card stayed as it was.
+- [x] The sound of another scripted drive differs from its 29th second on. It also differs between two runs of the same version, v1.1.3 included, so it is not a change in this version. The race above and 12 seconds of the main menu sound byte for byte the same in both versions.
+- [x] A second start while the game runs: it is refused, the first game goes on and its memory card stays as it was.
+- [x] Closing the game while it compiles, from the menu and by force: no compiler was left running.
+- [x] The finished EXE under Wine: its version, its disc check with the right disc and a wrong one, and the begin of the setup with its downloads. A stand-in took the place of the game.
+- [ ] The whole setup into an empty folder. It is the same as in the update, which kept its downloads and tools.
+- [ ] Why the scripted drive differs from run to run at that moment.
+- [ ] The speed with a 4K screen. A player reported low speed with v1.1.3 on a fast Windows PC, and the cause is not known yet.
+- [ ] A race driven to its end.
+- [ ] The whole setup and the game on a real Windows PC, a Steam Deck and a Mac.
+- [ ] The other disc editions.
+- [ ] AMD and Intel graphics cards, real controllers and wheels.
 
 ## Changes in v1.1.3
 
