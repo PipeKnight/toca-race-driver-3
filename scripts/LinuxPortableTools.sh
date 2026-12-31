@@ -35,10 +35,31 @@ f2febeb33f1ec43684e533fff9db2c76af9141194eb0394c2875aff0f7863b8e  bin/ld.lld
 PINS
 )
 
+# CMake looks for its list of compilers with a search pattern below its own folder, and the libraries of the set for their build types in the same
+# way. Square brackets have a meaning there, so in a folder such as "Games [PS2]" it would find neither. sed writes new files, the package cache
+# keeps its own.
+linux_sdk_brackets() {
+    local module file search='${CMAKE_ROOT}/Modules/Compiler/*-' library='file(GLOB _cmake_config_files "${CMAKE_CURRENT_LIST_DIR}/'
+    [[ $1 == *[][]* ]] || return 0
+    for module in "$1"/share/cmake-*/Modules/CMakeCompilerIdDetection.cmake; do
+        [[ -f $module ]] || return 1
+        grep -qF -- "$search" "$module" || continue
+        [[ ${2:-} == repair ]] || return 1
+        sed -i -e 's|^function(compiler_id_detection .*|&\n  string(REGEX REPLACE "([][])" "[\\\\1]" compiler_module_root "${CMAKE_ROOT}")|' \
+            -e 's|[$]{CMAKE_ROOT}/Modules/Compiler/[*]-|${compiler_module_root}/Modules/Compiler/*-|' "$module"
+        grep -q '^  string(REGEX REPLACE .* compiler_module_root ' "$module" || return 1
+    done
+    for file in "$1"/lib/cmake/*/*.cmake; do
+        [[ -f $file ]] && grep -qF -- "$library" "$file" || continue
+        [[ ${2:-} == repair ]] || return 1
+        sed -i 's|^file(GLOB _cmake_config_files "[$]{CMAKE_CURRENT_LIST_DIR}/|string(REGEX REPLACE "([][])" "[\\\\1]" _cmake_config_place "${CMAKE_CURRENT_LIST_DIR}")\nfile(GLOB _cmake_config_files "${_cmake_config_place}/|' "$file"
+    done
+}
+
 linux_sdk_valid() {
     local actual
     [[ -f $tools_root/ready && ! -L $tools_root/ready && ! -L $sdk ]] || return 1
-    linux_sdk_core "$sdk" || return 1
+    linux_sdk_core "$sdk" && linux_sdk_brackets "$sdk" || return 1
     actual=$(linux_sdk_digest "$sdk") || return 1
     [[ $(<"$tools_root/ready") == "v2 $spec_hash $prefix_hash $actual" ]]
 }
@@ -58,7 +79,10 @@ install_linux_sdk() (
         [[ $line == https://* ]] || continue
         rel="https/${line#https://}"
         rel=${rel%#*}
-        src="$tools_root/packages/$rel"
+        # An installation that ended while the caches changed places left them in a folder of its own.
+        for src in "$tools_root/packages/$rel" "$tools_root"/previous-????????/"packages/$rel"; do
+            [[ ! -f $src || -L $src ]] || break
+        done
         [[ -f $src && ! -L $src ]] || continue
         file="$stage/packages/$rel"
         mkdir -p -- "${file%/*}"
@@ -70,21 +94,58 @@ install_linux_sdk() (
         old=$(mktemp -d "$tools_root/previous-XXXXXXXX")
         mv -T -- "$sdk" "$old/sdk"
     fi
-    MAMBA_ROOT_PREFIX="$stage/mamba" CONDA_PKGS_DIRS="$stage/packages" \
+    # The installer reads this variable as a YAML list, so the path stands in quotes. Without them square brackets and commas in it end the setup.
+    MAMBA_ROOT_PREFIX="$stage/mamba" CONDA_PKGS_DIRS="'${stage//\'/\'\'}/packages'" \
         XDG_CACHE_HOME="$stage/cache" "$manager" --no-rc create --yes --no-pyc \
         --safety-checks enabled --extra-safety-checks -p "$sdk" --file "$spec"
     linux_sdk_core "$sdk" || exit 1
+    linux_sdk_brackets "$sdk" repair || exit 1
     # The setup runs Python with -I, which ignores PYTHONDONTWRITEBYTECODE. Let it write its start-up
     # cache now, or the first run after the receipt changes the folder and --direct refuses to start.
     "$sdk/bin/python3" -I -c pass
     digest=$(linux_sdk_digest "$sdk")
-    printf 'v2 %s %s %s\n' "$spec_hash" "$prefix_hash" "$digest" > "$stage/ready"
-    mv -T -- "$stage/ready" "$tools_root/ready"
-    committed=1
-    # Keep a reusable download cache after the first setup.
+    # Keep a reusable download cache. What it holds unpacked shares its files with the set beside it. The cache of an older set
+    # would keep that set's files on the disk, so it goes with it, once every archive is in the new one.
+    if [[ -d $tools_root/packages && ! -L $tools_root/packages ]] && linux_sdk_archives "$stage/packages"; then
+        [[ -n $old ]] || old=$(mktemp -d "$tools_root/previous-XXXXXXXX")
+        mv -T -- "$tools_root/packages" "$old/packages"
+    fi
     if [[ ! -e $tools_root/packages && ! -L $tools_root/packages ]]; then
         mv -T -- "$stage/packages" "$tools_root/packages"
     fi
+    # The receipt comes last: without it the next setup installs once more, with it only deleting is left to do.
+    printf 'v2 %s %s %s\n' "$spec_hash" "$prefix_hash" "$digest" > "$stage/ready"
+    mv -T -- "$stage/ready" "$tools_root/ready"
+    committed=1
+)
+
+linux_sdk_archives() {
+    local line rel
+    while IFS= read -r line || [[ -n $line ]]; do
+        [[ $line == https://* ]] || continue
+        rel="https/${line#https://}"
+        [[ -f $1/${rel%#*} ]] || return 1
+    done < "$spec"
+}
+
+# Deletes the set that a new one replaced, and what an interrupted installation left. Only call this with a verified set in place.
+# Only folders that install_linux_sdk or select_linux_tools made: their name, and nothing in them but what those two put there.
+clear_old_linux_sdk() (
+    shopt -s nullglob dotglob
+    for folder in "$tools_root"/.install-???????? "$tools_root"/previous-????????; do
+        name=${folder##*/}
+        [[ -d $folder && ! -L $folder && -r $folder && $name =~ ^(previous|[.]install)-[A-Za-z0-9]{8}$ ]] || continue
+        for entry in "$folder"/*; do
+            [[ ! -L $entry ]] || continue 2
+            case "$name/${entry##*/}" in
+                previous-*/sdk | previous-*/failed-sdk | previous-*/packages | previous-*/wrappers) [[ -d $entry ]] || continue 2 ;;
+                .install-*/packages | .install-*/mamba | .install-*/cache) [[ -d $entry ]] || continue 2 ;;
+                .install-*/ready) [[ -f $entry ]] || continue 2 ;;
+                *) continue 2 ;;
+            esac
+        done
+        rm -rf -- "$folder" || :  # what stays goes at the next setup
+    done
 )
 
 select_linux_tools() {
@@ -151,6 +212,7 @@ select_linux_tools() {
         if [[ -e $wrappers ]]; then mv -T -- "$wrappers" "$(mktemp -d "$tools_root/previous-XXXXXXXX")/wrappers"; fi
         mv -T -- "$fresh" "$wrappers"
     fi
+    if ((prepare)); then clear_old_linux_sdk; fi
     export PYTHONDONTWRITEBYTECODE=1
     export PATH="$wrappers:$sdk/bin:$PATH"
     export TOCA_SDK="$sdk" CC="$wrappers/clang" CXX="$wrappers/clang++"

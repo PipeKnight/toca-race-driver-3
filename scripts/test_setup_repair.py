@@ -109,7 +109,7 @@ class CacheTest(unittest.TestCase):
             (target / 'bin').mkdir(parents=True)
             (target / tool['Probe']).write_bytes(b'compiler')
             (target / '.installed').write_text(digest)
-            with patch.object(tools.subprocess, 'run', side_effect=AssertionError('unexpected download')):
+            with patch.object(tools.subprocess, 'Popen', side_effect=AssertionError('unexpected download')):
                 tools.install_tools(root)
                 (target / 'bin/libwinpthread-1.dll').write_bytes(b'broken')
                 tools.install_tools(root)

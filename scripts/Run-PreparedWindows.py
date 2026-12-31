@@ -498,7 +498,10 @@ def main():
             except OSError:
                 raise OSError('Another instance is preparing the local build.') from None
             if args.RepairTool and prepare:
-                prepare['install_tools'](setup, args.RepairTool)
+                if not inspection_backend.is_dir():
+                    print('The first start sets the game up. It downloads about 280 MB of tools and builds the game for this PC.\n'
+                          'That usually takes 10 to 30 minutes, longer on a slow PC or connection, and happens only once.', flush=True)
+                prepare['install_tools'](setup, args.RepairTool, progress=args.SetupOnly)
             if not inspection_backend.is_dir():
                 if args.Direct:
                     raise OSError(PREPARE_FIRST)

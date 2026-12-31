@@ -34,6 +34,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_linux_tools.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p 'test_brackets.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_setup_repair.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_start_input.py'
@@ -42,12 +44,17 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_second_start.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p 'test_setup_progress.py' -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p 'test_letters.py' -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_windows_end.py' -v
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Invoke-WebRequest 'https://recomplauncher.com/schema/recomplauncher.json' -OutFile build/ci/schema.json
+          python -B -m unittest discover -s scripts -p 'test_schema.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install jsonschema==4.23.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -c "import json, jsonschema; from pathlib import Path; jsonschema.validate(json.loads(Path('recomplauncher.json').read_text(encoding='utf-8')), json.loads(Path('build/ci/schema.json').read_text(encoding='utf-8')))"
+          python -B scripts/check_schema.py
           exit $LASTEXITCODE
 
       - name: Fetch pinned sources
@@ -72,6 +79,11 @@ jobs:
           if ((Get-FileHash -LiteralPath $archive).Hash -ne $python.SHA256) {
             throw 'Unexpected checksum for the Windows Python runtime.'
           }
+
+      - name: Install the build tools in an empty folder and time it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python -B scripts/Check-ToolsStep.py
 
       - name: Apply controller patches to fresh upstream source
         shell: pwsh
@@ -163,8 +175,8 @@ jobs:
           $pack = @('scripts/Package-LinuxPreview.sh', 'build/ci/AppDir', 'build/ci/linux')
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
             $tools = @{
-              'appimagetool' = @('https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage', 'E8C1169C4AF66C3184D7EE110713D4BE04BEFE671FA358E2C1591EE840553B03')
-              'runtime-x86_64' = @('https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64', '617AA77314D57C8B8E4FAE9C3F0B35AF7B30D5529CB69E98F64F92510ED98A46')
+              'appimagetool' = @('https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage', 'ED4CE84F0D9CAFF66F50BCCA6FF6F35AAE54CE8135408B3FA33ABFC3CB384EB0')
+              'runtime-x86_64' = @('https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64', '2FCA8B443C92510F1483A883F60061AD09B46B978B2631C807CD873A47EC260D')
             }
             foreach ($tool in 'appimagetool', 'runtime-x86_64') {
               $path = "build/ci/$tool"
