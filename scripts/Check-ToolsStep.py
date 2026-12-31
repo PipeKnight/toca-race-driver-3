@@ -26,7 +26,7 @@ def main():
 
     PrepareWindows.print = timed
     # Letters of several languages, as in a user's name on a Windows of another language.
-    with tempfile.TemporaryDirectory(prefix="tools step José Ł Ж ", ignore_cleanup_errors=True) as folder:
+    with tempfile.TemporaryDirectory(prefix="tools step [2] José Ł Ж ", ignore_cleanup_errors=True) as folder:
         setup = Path(folder)
         (setup / "tools").mkdir()
         PrepareWindows.install_tools(setup, TOOLS)
