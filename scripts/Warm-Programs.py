@@ -179,7 +179,7 @@ def warm(args):
     # One attempt that failed or was cut off must not hold up every start of the game. Only a new setup tries again.
     tried = args.cache / TRIED
     if not args.progress and tried.is_file() and tried.read_text(encoding="utf-8", errors="replace") == checked:
-        print("The vector programs were not all prepared last time. The game compiles the rest while it runs. A new setup tries again.", flush=True)
+        print("Some vector programs are left from the setup. The game compiles them while it runs. Running the setup again prepares them.", flush=True)
         return
     tried.write_text(checked, encoding="utf-8")
 
@@ -236,11 +236,17 @@ def main():
     parser.add_argument("--minutes", type=float, default=45)
     parser.add_argument("--progress", action="store_true")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that the runner and its compilers end too
+    args = parser.parse_args()
     try:
-        warm(parser.parse_args())
+        warm(args)
     except (OSError, UnicodeError, subprocess.SubprocessError) as error:
-        print(f"The vector programs were not all prepared. The game compiles the rest while it runs. {error}", file=sys.stderr)
-        return 1
+        # Nothing the player has to act on. The reason stays in the log for a report.
+        print("Some vector programs are left. The game compiles them while it runs.", flush=True)
+        try:
+            with (args.cache / "easy-setup-programs.log").open("a", encoding="utf-8") as log:
+                log.write(f"\n[setup] {type(error).__name__}: {error}\n")
+        except OSError:
+            pass
     return 0
 
 

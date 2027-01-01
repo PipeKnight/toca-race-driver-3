@@ -139,7 +139,7 @@ class ProgramsTests(unittest.TestCase):
         self.args.progress = False  # an ordinary start of the game
         with self.simulate(loaded=5):
             self.calls.clear()
-            self.assertIn("A new setup tries again", self.warm())
+            self.assertIn("Running the setup again prepares them", self.warm())
             self.assertEqual(self.calls, [])
             self.args.progress = True
             self.assertIn("5 vector programs ready", self.warm())
@@ -154,7 +154,7 @@ class ProgramsTests(unittest.TestCase):
         with self.simulate(loaded=5):
             for start in ("first", "second"):
                 with self.subTest(start):
-                    self.assertIn("A new setup tries again", self.warm())
+                    self.assertIn("Running the setup again prepares them", self.warm())
                     self.assertEqual(self.calls, [])
             self.args.runner.write_bytes(b"another runner")  # an update tries again by itself
             self.assertIn("5 vector programs ready", self.warm())
@@ -198,6 +198,21 @@ class ProgramsTests(unittest.TestCase):
         self.assertGreaterEqual(len(names), 4)
         for name in names:
             self.assertIn("Warm-Programs.py", (folder / name).read_text(encoding="utf-8-sig"), name)
+
+
+class MessageTests(unittest.TestCase):
+    """Programs that are left are no fault of the player and stop nothing."""
+
+    def test_a_step_that_does_not_finish_sounds_calm_and_ends_well(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            command = ["Warm-Programs.py", "--disc", "disc.iso", "--runner", str(cache / "gone"), "--compiler", "clang++", "--cache", folder, "--progress"]
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(sys, "argv", command), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = programs.main()
+            self.assertEqual((code, err.getvalue()), (0, ""))
+            self.assertEqual(out.getvalue(), "Some vector programs are left. The game compiles them while it runs.\n")
+            self.assertIn("[setup] FileNotFoundError", (cache / "easy-setup-programs.log").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
