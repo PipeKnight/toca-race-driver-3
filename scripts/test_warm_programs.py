@@ -152,7 +152,10 @@ class ProgramsTests(unittest.TestCase):
         with mock.patch.object(programs, "run", side_effect=SystemExit(143)), self.assertRaises(SystemExit):
             self.warm()
         with self.simulate(loaded=5):
-            self.assertIn("A new setup tries again", self.warm())
+            for start in ("first", "second"):
+                with self.subTest(start):
+                    self.assertIn("A new setup tries again", self.warm())
+                    self.assertEqual(self.calls, [])
             self.args.runner.write_bytes(b"another runner")  # an update tries again by itself
             self.assertIn("5 vector programs ready", self.warm())
 

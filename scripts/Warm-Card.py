@@ -82,8 +82,9 @@ def main():
             return
         print(("progress 0.99 " if args.progress else "") + "Preparing the graphics card", flush=True)
         program = [str(args.program)] if args.program else []
+        args.cache.mkdir(parents=True, exist_ok=True)
+        marker.write_text(args.revision, encoding="ascii")  # before the attempt: one that is cut off must not hold up the next start
         ready = warm([str(args.runner), *program, "--disc", str(args.disc), "--pal" if args.video == "PAL" else "--ntsc"], args.cache, args.compiler)
-        marker.write_text(args.revision, encoding="ascii")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Preparing the graphics card: {type(error).__name__}", file=sys.stderr)
         ready = False

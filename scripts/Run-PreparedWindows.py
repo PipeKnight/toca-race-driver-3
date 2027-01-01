@@ -142,6 +142,16 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
                 return True
             marker.unlink(missing_ok=True)
 
+        # One attempt that failed or was cut off must not hold up every start of the game. Only a new setup or another runner tries again.
+        stamp = runner.stat()
+        attempt = f'{runner} {stamp.st_size} {stamp.st_mtime_ns}'
+        tried = cache / '.intro-tried'
+        if not report_progress and tried.is_file() and tried.read_text(encoding='utf-8', errors='replace') == attempt:
+            print('The opening was not prepared completely last time. The game compiles the rest while it runs. A new setup tries again.', flush=True)
+            return False
+        cache.mkdir(parents=True, exist_ok=True)
+        tried.write_text(attempt, encoding='utf-8')
+
         if report_progress:
             print('progress 0.90 Preparing the introductory race', flush=True)
         cache.mkdir(parents=True, exist_ok=True)
@@ -180,6 +190,7 @@ def warm_intro_vu(disc, compiler, runner, cache, report_progress):
             committed = work / marker.name
             committed.write_text(''.join(f'{library.name}\n' for library in compiled), encoding='ascii')
             committed.replace(marker)
+            tried.unlink(missing_ok=True)
         return True
     except (OSError, UnicodeError, subprocess.SubprocessError) as error:
         print(f'Introductory race warm-up could not finish. Live compilation remains available. {error}',

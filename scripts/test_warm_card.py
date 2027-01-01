@@ -66,10 +66,10 @@ class WarmCardTests(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 30)
 
     def test_the_setup_goes_on_and_a_start_tries_only_once(self):
-        self.assertIn("was not prepared", self.main("--progress"))  # the program is missing: no marker
-        self.assertIn("was not prepared", self.main())
+        self.assertIn("was not prepared", self.main("--progress"))  # the program is missing
+        self.assertEqual(self.main(), "")
         with mock.patch.object(card, "warm", return_value=False):
-            self.assertIn("was not prepared", self.main())
+            self.assertIn("was not prepared", self.main("--progress"))
         self.assertEqual(self.main(), "")
         self.assertIn("progress 0.99", self.main("--progress"))
 
