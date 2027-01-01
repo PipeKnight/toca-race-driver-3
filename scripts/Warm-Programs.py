@@ -118,7 +118,9 @@ def run(args, work, log, settings, look):
     """Two pictures on the processor, then the runner waits for its compilers. Returns the log."""
     env = {name: value for name, value in os.environ.items()
            if not name.upper().startswith(("PS2_", "SDL_")) or name.upper() == "PS2_DVD_READER"}
-    env.update(PS2_VU_LIVE=str(args.cache / "vu"), PS2_VU_CXX=str(args.compiler), PS2_EE_CXX=str(args.compiler), PS2_EE_LIVE="0",
+    env.update(PS2_VU_LIVE=str(args.cache / "vu"), PS2_VU_CXX=str(args.compiler), PS2_EE_CXX=str(args.compiler),
+               # Some games cannot even start without the live translation. Same folder as for playing, so nothing is made twice.
+               PS2_EE_LIVE=str(args.cache / "ee"), PS2_EE_LIVE_REPEATED_INTERPRET="1",
                PS2_GS="soft", PS2_THREADS="0", PS2_VU_LIVE_DRAIN="1", TEMP=str(work), TMP=str(work), TMPDIR=str(work))
     env.update(settings)
     command = [str(args.runner), "--disc", str(args.disc), "--game-dir", str(work), "--no-record",
