@@ -125,9 +125,11 @@ class CacheTest(unittest.TestCase):
             filename = "12345678-unit.dll"
             marker.write_text(filename, encoding="ascii")
             (vu / filename).touch()
+            runner = root / "ps2run.exe"
+            runner.write_bytes(b"program")
             with patch.dict(os.environ, PS2_GPU_BACKEND="vulkan"):
                 with patch.object(stage.subprocess, "run", side_effect=OSError("test failure")) as start:
-                    self.assertFalse(stage.warm_intro_vu("disc", "compiler", "runner", root, False))
+                    self.assertFalse(stage.warm_intro_vu("disc", "compiler", runner, root, False))
                     env = start.call_args.kwargs["env"]
             self.assertEqual(env["PS2_GPU_BACKEND"], "vulkan")
             self.assertFalse(marker.exists())
