@@ -19,8 +19,9 @@ Extracted folders and other revisions are not supported here.
    The app remembers the chosen file: the next start offers **Play** with its name.
 3. Touch the screen to bring up the controls. **DRIVE** and **MENU** at the top left change between
    the race controls and the menu buttons; the pause button also brings up the menu buttons. In a race
-   drag a thumb on the left half to steer and slide up a pedal for more pressure. A quick tap on a pedal
-   is full pressure. **Touch steering** on the start screen changes to tilt or to two buttons.
+   the round stick at the lower left steers, and brake and accelerator stand side by side at the lower right. Slide up a pedal
+   for more pressure; a quick tap is full pressure. **Touch steering** on the start screen changes to tilt, with the brake on
+   the left and the accelerator on the right, or to two buttons. On a long screen all of them stand beside the picture.
    **Buttons** on the start screen changes their look between icons (the default) and outlines; the app remembers it.
    Using a controller hides the controls. It defaults to classic L2/R2. **Racing triggers** sends
    analog LT/RT to Square/Cross while retaining the face buttons.
@@ -98,9 +99,8 @@ sources and objects on exit. Removing `local/android-build/cache` only removes d
 
 ## Accelerated builds
 
-Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/53e68557389db0e2dc4a68f0dfbc9110dd4801ca/android/interactive)
-from the revision pinned in the workflow. `touch/TouchView.java`, the
-drawing of the touch buttons, comes from a newer one, which the workflow names too. With Python 3.11+ and the same toolchain:
+Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/94e55ff86b2fb03b3298d7f59f3adf557a871035/android/interactive)
+from the revision pinned in the workflow. With Python 3.11+ and the same toolchain:
 
 ```sh
 renderer=../wrc-rally-evolved/android
