@@ -40,6 +40,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_start_input.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts -p 'test_warm_programs.py'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_prepared_programs.py'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s scripts -p 'test_second_start.py'

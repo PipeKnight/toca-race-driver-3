@@ -219,6 +219,10 @@ if [[ ! -x $runner || ! -f $runner.ready ]]; then
 fi
 runtime_cache="$data/cache/runtime/${backend##*/}/$game"
 if ((!direct)); then
+    # All vector programs of this disc, so that none is compiled while driving. The game compiles what is missing, so this never stops the setup.
+    program_options=()
+    if ((prepare)); then program_options+=(--progress); fi
+    python3 -B -I "$support/Warm-Programs.py" --disc "$disc" --runner "$runner" --compiler "$CXX" --cache "$runtime_cache" "${program_options[@]}" || true
     # The graphics driver compiles the shaders now and not behind a black window. Its result never stops the setup.
     card_options=()
     if ((prepare)); then card_options+=(--progress); fi

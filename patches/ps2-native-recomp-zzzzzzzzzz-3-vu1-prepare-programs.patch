@@ -1,0 +1,60 @@
+Compile vector programs before anything starts them (PS2_VU_PREPARE=<folder>)
+
+By PipeKnight. A setup that plays a scene unseen prepares only the vector programs of that scene. Where a game holds more of them at places that are
+known, the setup can write each into a file as PS2_VU_RECORD does (16 KB of code memory, the entry in the name) and name the folder here. They go to
+the same background compiler and into the same library folder (PS2_VU_LIVE) as programs met while playing. PS2_VU_PREPARE_SAY=1 prints their keys.
+Nothing changes without the setting. No game code is in this patch.
+
+diff --git a/runtime/include/ps2/vu_live.hpp b/runtime/include/ps2/vu_live.hpp
+--- a/runtime/include/ps2/vu_live.hpp
++++ b/runtime/include/ps2/vu_live.hpp
+@@ -42,3 +42,8 @@
+ std::vector<Program> take();
+ 
+ }  // namespace ps2::vu::live
++
++// vu_micro.cpp: programs of a folder are compiled before anything starts them (PS2_VU_PREPARE).
++namespace ps2::vu {
++void prepare_programs(const std::string &folder);
++}
+diff --git a/runtime/src/vu_micro.cpp b/runtime/src/vu_micro.cpp
+--- a/runtime/src/vu_micro.cpp
++++ b/runtime/src/vu_micro.cpp
+@@ -1072,6 +1072,26 @@
+                      interpret_vu0 ? "PS2_VU0_INTERPRET is set: VU0 programs run in the interpreter" : "");
+ }
+ 
++// PS2_VU_PREPARE=<folder>: vector programs to compile although nothing has started them yet, for a setup that knows more programs than the
++// scenes it plays. Files as PS2_VU_RECORD writes them: the 16 KB of code memory, with the entry in the name (NAME_ENTRY.bin, four hex digits).
++void prepare_programs(const std::string &folder) {
++    std::error_code error;
++    unsigned known = 0, asked = 0;
++    for (std::filesystem::directory_iterator it(ps2::os::path(folder), error), end; !error && it != end; it.increment(error)) {
++        const std::string name = ps2::os::utf8(it->path().filename());
++        if (name.size() < 9 || name.substr(name.size() - 4) != ".bin" || name[name.size() - 9] != '_') continue;
++        const std::uint32_t entry = static_cast<std::uint32_t>(std::strtoul(name.substr(name.size() - 8, 4).c_str(), nullptr, 16)) & 16376u;
++        std::vector<char> code(16384);
++        if (!std::ifstream(it->path(), std::ios::binary).read(code.data(), 16384)) continue;
++        const auto *bytes = reinterpret_cast<const std::uint8_t *>(code.data());
++        const std::uint64_t key = program_key_moved(bytes, reachable(bytes, 16383u, entry), entry, 16383u);
++        if (g_programs.count(key)) ++known;
++        else ++asked, live::unknown(key, entry, bytes);
++        if (!ps2::os::env("PS2_VU_PREPARE_SAY").empty()) std::fprintf(stderr, "[vu] prepare %s: key %016llX\n", name.c_str(), static_cast<unsigned long long>(key));
++    }
++    std::fprintf(stderr, "[vu] %u vector programs to prepare from %s, %u known already\n", asked, folder.c_str(), known);
++}
++
+ // Programs the background thread compiled and loaded (vu_live.cpp) join the table of built-in ones. A program the build knew keeps
+ // its built-in code. What lookup() remembered is thrown away so that programs that were unknown are looked at again.
+ void install_live() {
+diff --git a/host/main.cpp b/host/main.cpp
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -980,6 +980,7 @@
+             if (cache.empty() && use_self_bundle) cache = ps2::disc::ensure_bundle_live_cache("vu1-live");  // libraries packed with the game
+             if (cache.empty()) cache = ps2::os::utf8(data_dir / "vu1-live");
+             ps2::vu::live::start(cache);
++            if (const std::string folder = ps2::os::env("PS2_VU_PREPARE"); !folder.empty()) ps2::vu::prepare_programs(folder);
+         }
+     }
+     register_generated_code();

@@ -561,6 +561,10 @@ def main():
             if reference and not args.Direct and (args.SetupOnly or needs_build):
                 prepared = warm_intro_vu(disc, compiler, runner, cache, args.SetupOnly)
             if not args.Direct:
+                # All vector programs of this disc, so that none is compiled while driving. The game compiles what is missing, so this never stops the setup.
+                command = [sys.executable, '-B', '-I', SUPPORT / 'Warm-Programs.py', '--disc', disc, '--runner', runner, '--compiler', compiler,
+                           '--cache', cache, *(['--progress'] if args.SetupOnly else [])]
+                subprocess.run(command, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
                 # The graphics driver compiles the shaders now and not behind a black window. Its result never stops the setup.
                 command = [sys.executable, '-B', '-I', SUPPORT / 'Warm-Card.py', '--disc', disc, '--runner', runner, '--compiler', compiler,
                            '--cache', cache, '--revision', key, '--video', identity['video'], *(['--progress'] if args.SetupOnly else [])]
