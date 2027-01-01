@@ -77,6 +77,8 @@ def starts(start, code):
             found.add(start + (i + 2) * 8)
         if not up >> 31 and low & 0xFE0007FF == 0x800006FC and (i + 1) * 8 < len(code):  # XGKICK: the game goes on with the next part of a shape
             found.add(start + (i + 1) * 8)
+        if not low and not up and i + 1 < len(pairs) and any(pairs[i + 1]):  # an empty pair fills the gap in front of a program (TOCA Race Driver)
+            found.add(start + (i + 1) * 8)
         if up >> 27 & 3 and (i + 1) * 8 < len(code):  # a stop with the D or T bit: the game goes on at the next instruction
             found.add(start + (i + 1) * 8)
     return sorted(found | late_returns(start, pairs))

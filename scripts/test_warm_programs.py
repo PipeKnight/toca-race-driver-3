@@ -128,6 +128,11 @@ class ProgramsTests(unittest.TestCase):
         call, number, add = 0x21 << 25 | 15 << 16 | 20 - 2 - 1, 0x80000032 | 9 << 16 | 3 << 6, 0x80000030 | 15 << 6 | 15 << 11 | 9 << 16
         self.assertEqual(programs.starts(0, module((0, number), (2, call), (20, add), (38, back))), [0, 4 * 8, 7 * 8])
 
+    def test_a_place_behind_an_empty_pair_is_found(self):
+        pairs = [(0x8000033C, 0x2FF)] * 20
+        pairs[4] = pairs[5] = pairs[19] = (0, 0)
+        self.assertEqual(programs.starts(0x400, b"".join(struct.pack("<II", *one) for one in pairs)), [0x400, 0x430])
+
     def test_small_modules_are_put_beside_the_large_one(self):
         def pair(low=0x8000033C, up=0x2FF):
             return struct.pack("<II", low, up)
