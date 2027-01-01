@@ -140,7 +140,6 @@
         'ps2-native-recomp-zzzzzzzzz-5-brackets.patch'
         'ps2-native-recomp-zzzzzzzzz-7-compilers-end.patch'
         'ps2-native-recomp-zzzzzzzzzz-1-slow-second-parts.patch'
-        'ps2-native-recomp-zzzzzzzzzz-2-disc-beside.patch'
         'ps2-native-recomp-zzzzzzzzzz-3-vu1-prepare-programs.patch'
         'ps2-native-recomp-zzzzzzzzzz-4-vu-progress.patch'
     )
