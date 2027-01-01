@@ -6,7 +6,8 @@ runner compile them (PS2_VU_PREPARE). Finished libraries stay when the step is s
 
 How the programs are found (the same code as tools/vectors.py of my Kaido Battle 2 port): the game keeps its vector code unpacked in the boot program, as
 the upload commands (VIF MPG) that it later sends to the vector unit. A program can start at the head of an uploaded module and behind every end, stop, jump
-and call: there the game goes on with the next start command, enters through a table of jumps, or comes back from a routine. No address is written
+and call: there the game goes on with the next start command, enters through a table of jumps, or comes back from a routine. It can also start behind
+every XGKICK and at places that the code puts into a register (both found in my Rumble Racing and Bomberman Kart ports). No address is written
 down here, so other versions of the disc work as well."""
 import argparse
 import os
@@ -22,6 +23,7 @@ from pathlib import Path
 MARKER = ".easy-setup-programs-v1"
 TRIED = ".easy-setup-programs-tried"
 MEMORY = 16384  # bytes of code memory of vector unit 1
+SMALL = 1024  # a module of this size or less can lie beside a large one
 JUMPS = (0x20, 0x21, 0x24, 0x25)  # B, BAL, JR, JALR
 
 
@@ -62,24 +64,118 @@ def modules(program):
 def starts(start, code):
     """The places of a module where a program can start."""
     found = {start}
-    for i, (low, up) in enumerate(struct.iter_unpack("<II", code)):
-        jump = not up >> 31 and low >> 25 in JUMPS  # with bit 31 the lower half is a number
+    pairs = list(struct.iter_unpack("<II", code))
+    lower = [low for low, up in pairs if not up >> 31]  # with bit 31 the lower half is a number
+    registers = {low >> 11 & 31 for low in lower if low >> 25 in (0x24, 0x25)}  # those that hold the place of a jump
+    for low in lower:
+        place = (low >> 10 & 0x7800 | low & 0x7FF) * 8  # counted from the start of the memory, not of the module
+        if low >> 25 == 8 and not low >> 11 & 31 and low >> 16 & 31 in registers and start <= place < start + len(code):  # IADDIU from VI00
+            found.add(place)
+    for i, (low, up) in enumerate(pairs):
+        jump = not up >> 31 and low >> 25 in JUMPS
         if (jump or up >> 30 & 1) and (i + 2) * 8 < len(code):  # behind the instruction that still runs
             found.add(start + (i + 2) * 8)
+        if not up >> 31 and low & 0xFE0007FF == 0x800006FC and (i + 1) * 8 < len(code):  # XGKICK: the game goes on with the next part of a shape
+            found.add(start + (i + 1) * 8)
         if up >> 27 & 3 and (i + 1) * 8 < len(code):  # a stop with the D or T bit: the game goes on at the next instruction
             found.add(start + (i + 1) * 8)
-    return sorted(found)
+    return sorted(found | late_returns(start, pairs))
+
+
+def late_returns(start, pairs):
+    """A routine can add a number to the address it returns to (IADD), to skip some instructions of its caller: where its callers go on then."""
+    links, constants, found = [], {}, set()
+    for i, (low, up) in enumerate(pairs):
+        if up >> 31:
+            continue
+        here, to, source = start + i * 8, low >> 16 & 31, low >> 11 & 31
+        if low >> 25 == 0x21:  # BAL: register, routine, where it returns to
+            links.append((to, here + 8 + ((low & 0x7FF) - ((low & 0x400) << 1)) * 8, here + 16))
+        elif low >> 25 == 8 and not source:  # IADDIU from VI00
+            constants.setdefault(to, set()).add(low >> 10 & 0x7800 | low & 0x7FF)
+        elif low & 0xFE00003F == 0x80000032 and not source:  # IADDI from VI00
+            constants.setdefault(to, set()).add((low >> 6 & 31) - ((low >> 6 & 16) << 1))
+    for i, (low, up) in enumerate(pairs):
+        if up >> 31 or low & 0xFE00003F != 0x80000030:  # IADD
+            continue
+        total, one, other = low >> 6 & 31, low >> 11 & 31, low >> 16 & 31
+        for number in {other} if total == one else {one} if total == other else ():
+            routine = max((place for register, place, _ in links if register == total and place <= start + i * 8), default=None)
+            found |= {back + n * 8 for register, place, back in links if register == total and place == routine for n in constants.get(number, ())}
+    return {place for place in found if start <= place < start + len(pairs) * 8}
+
+
+def reached(memory, start, edge=()):
+    """All places that a program can come to from its start, as the runner follows it. Jumps through a register lead nowhere here, and the way ends at an edge."""
+    seen, todo = set(), [start]
+    while todo:
+        place, last = todo.pop(), False
+        while place not in seen:
+            seen.add(place)
+            if last or place in edge:
+                break
+            low, up = struct.unpack_from("<II", memory, place)
+            kind, last = low >> 25, bool(up >> 30 & 1)
+            if not up >> 31 and kind in (*JUMPS, 0x28, 0x29, 0x2C, 0x2D, 0x2E, 0x2F):
+                if kind not in (0x24, 0x25):
+                    todo.append((place + 8 + ((low & 0x7FF) - (low & 0x400) * 2) * 8) % MEMORY)
+                if kind in (0x21, 0x25):  # a call comes back
+                    todo.append((place + 16) % MEMORY)
+                last = last or kind in JUMPS
+            place = (place + 8) % MEMORY
+    return seen
+
+
+def together(parts):
+    """Start and code memory of programs that go on in another module. Sega Rally keeps a large module in the vector unit and swaps small ones beside it: tables
+    of jumps into the large one and its routines. With one module in the memory such a program is not the one that the game starts. Only those small modules
+    are exchanged that a program comes to."""
+    known = set()
+    for base, code in parts:
+        if len(code) <= SMALL:
+            continue
+        beside = {}
+        for start, small in parts:
+            if len(small) <= SMALL and (start + len(small) <= base or start >= base + len(code)):
+                beside.setdefault(start, []).append(small)
+        room = {start: set(range(start, start + max(map(len, choice)), 8)) for start, choice in beside.items()}
+        todo = [({}, place) for place in starts(base, code)]
+        todo += [({start: small}, place) for start, choice in beside.items() for small in choice for place in starts(start, small)]
+        while todo:
+            taken, place = todo.pop()
+            memory = bytearray(MEMORY)
+            for start, part in ((base, code), *taken.items()):
+                memory[start:start + len(part)] = part
+            loaded = set().union(*(range(start, start + len(part), 8) for start, part in ((base, code), *taken.items())))
+            empty = set().union(*(room[start] for start in room if start not in taken)) - loaded
+            way = reached(memory, place, empty)
+            if not way <= loaded | empty:  # it runs into memory that nobody fills, so these modules do not belong together
+                continue
+            if way & empty:
+                start = next(start for start in room if start not in taken and way & empty & room[start])
+                todo += [({**taken, start: small}, place) for small in beside[start]
+                         if all(start + len(small) <= other or start >= other + len(part) for other, part in taken.items())]
+                continue
+            if sum(not way.isdisjoint(range(start, start + len(part), 8)) for start, part in ((base, code), *taken.items())) < 2:
+                continue
+            key = b"".join(struct.pack("<H", at) + memory[at:at + 8] for at in sorted(way))
+            if key not in known:
+                known.add(key)
+                yield place, bytes(memory)
 
 
 def images(program, first=0):
     """Name and content of a file for each start, numbered from first on: the code memory with the module in it, as the runner takes them from PS2_VU_PREPARE."""
-    number = first
-    for start, code in modules(program):
+    number, parts = first, list(modules(program))
+    for start, code in parts:
         memory = bytearray(MEMORY)
         memory[start:start + len(code)] = code
         for place in starts(start, code):
             yield f"{number}_{place:04X}.bin", bytes(memory)
             number += 1
+    for place, memory in together(parts):
+        yield f"{number}_{place:04X}.bin", memory
+        number += 1
 
 
 def boot_programs(runner, program=None):
