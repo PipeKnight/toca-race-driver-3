@@ -1,0 +1,38 @@
+Wait for the EFU also in an instruction that reads the quotient Q
+
+The car lighting of TOCA Race Driver 3 starts a new sum (ESUM) in the same instruction pair that multiplies by Q, and reads P in another pair of that
+kind. For such a pair the compiled program brought only Q up to date, so it went on with a P that was one result too old: hard light and dark
+triangles in the paint. The interpreter had it right. Found by comparing both on the same pictures. No game data.
+
+diff --git a/recomp/vurecomp_gen.cpp b/recomp/vurecomp_gen.cpp
+index 3677aae..4f64415 100644
+--- a/recomp/vurecomp_gen.cpp
++++ b/recomp/vurecomp_gen.cpp
+@@ -1101,14 +1101,15 @@ std::string generate(const Program &p0, std::string &name, const std::vector<Pro
+         const std::string pro = plan.tracked[pc >> 3] ? std::format("fl.t += 1u + ks_{:04X}[st]; ", pc)
+                                 : stall              ? std::format("fl.t += {}u; ", 1 + stall)
+                                                      : std::string("++fl.t; ");
+-        // an instruction that reads Q brings the quotient up to date first, on both ways into a split slot
++        // an instruction that reads Q brings the quotient up to date first, on both ways into a split slot. One that also starts or reads the EFU
++        // (its other half) needs both: with the quotient alone it read a P that was one result too old
+         std::string qread;
+         if (p_latency || p_op == 0x7B) qread = "ep.wait(r, fl.t); ";
+         else if (p_op == 0x64) qread = "ep.sync(r, fl.t); ";
+         if (any_q && ps2::vu::reads_q(hi)) {
+             const ps2::vu::QRead kind = ps2::vu::q_read_kind(p.code.data(), kMask, pcs, p.entry, pc);
+-            if (kind == ps2::vu::kQNew) qread = "fl.flush_q(r); ";
+-            else if (kind == ps2::vu::kQDynamic) qread = "fl.sync_q(r); ";
++            if (kind == ps2::vu::kQNew) qread += "fl.flush_q(r); ";
++            else if (kind == ps2::vu::kQDynamic) qread += "fl.sync_q(r); ";
+         }
+         const std::uint32_t next_pc = (pc + 8u) & kMask;
+         if (split_slot.count(pc)) {
+@@ -1229,7 +1230,7 @@ namespace ps2::vurecomp {
+ // are then left alone and built again (vu_live.cpp). 16: VU1 programs keyed by program_key_moved, with the shift `sh` in them.
+ // 17: a read of Q decided from the program's own pairs only (q_read_kind with the entry), so one key always means one result.
+ // 19: VU0 programs that poll the EE in a branch to themselves are built to park there and go on at the CTC2 (#152).
+-const char *const kGeneratorVersion = "vurecomp 19 toca-efu";
++const char *const kGeneratorVersion = "vurecomp 20 toca-efu";
+ 
+ // The key a program is built and found under, worked out from its code: VU0 keeps program_key (the address counts), VU1 has program_key_moved
+ // (the same code at any address is one program). A recording of the old kind (VU1, its name holds a key that counted the address) is a
