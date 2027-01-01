@@ -139,6 +139,12 @@
         'ps2-native-recomp-zzzzzzzzz-4-display-settings.patch'
         'ps2-native-recomp-zzzzzzzzz-5-brackets.patch'
         'ps2-native-recomp-zzzzzzzzz-7-compilers-end.patch'
+        'ps2-native-recomp-zzzzzzzzzz-1-slow-second-parts.patch'
+        'ps2-native-recomp-zzzzzzzzzz-3-vu1-prepare-programs.patch'
+        'ps2-native-recomp-zzzzzzzzzz-4-vu-progress.patch'
+        'ps2-native-recomp-zzzzzzzzzz-5-cd-chd.patch',
+        'ps2-native-recomp-zzzzzzzzzz-7-efu-and-quotient.patch',
+        'ps2-native-recomp-zzzzzzzzzz-6-auto-compiling.patch'
     )
     ReferenceSerial = 'SLUS-21182'
     ReferenceElf = 'b79e760bb20d0c83b85e6b5250228f2d'

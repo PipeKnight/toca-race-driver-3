@@ -4,6 +4,49 @@
 
 On Windows, select **Skip this screen next time** to reuse the current disc when opening the portable EXE. Keep the disc image available. Hold **Shift** while opening the EXE to change settings or choose another disc. If the file moves, the picker opens again. Explicit launch arguments and managed launches keep their usual behavior.
 
+## Changes in v1.1.5
+
+[Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.5)
+
+**The car paint stays smooth.** Once the game had compiled its lighting program, hard light and dark triangles appeared on the paint. The compiled program went on with a sum that was one result too old. Setup and the game make such programs anew, so the old ones do not stay after the update.
+
+**More CHD images work.** Setup refused disc images that chdman's `createcd` had made, with a message about 2048-byte sectors. It reads them now, as well as those made with `createdvd`. Any other CHD gets a message that says what it is and what to do.
+
+**No more compiling while you drive.** The game moves its graphics work through many small programs. Until now many of them were compiled only when the game first needed them, often in the middle of a race. Setup now finds them on your disc and compiles them beforehand. That takes a few minutes more. If setup cannot prepare every program, it says so and goes on, and the game compiles the rest while you play.
+
+**A failed preparation no longer holds up every start.** If the step that plays the start of the game unseen failed or was interrupted, the game tried it again before every start, for up to 20 minutes. Now it starts at once and compiles the rest while you play. Running the setup again repeats the step. Starts from RecompLauncher were not affected.
+
+**Auto keeps its higher resolution through the first minutes.** While programs are being compiled, the game is slow for another reason than the graphics card. **Auto (2x to 1x)** took that for a slow card, went down to 1x and stayed there until you closed the game. Such moments no longer count.
+
+**The log says what a slow second was spent on.** If the game still stutters, please send the log from the `logs` folder. It names the disc, the graphics card, the compiler or the processor for each slow second.
+
+Setup builds the game once more after this update, so keep the disc image at hand. Your memory card, keys and settings stay.
+
+This is a desktop update. [Android v1.1.0](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.0) is unchanged. It already has the smooth paint.
+
+### Release v1.1.5
+
+Published on 1 January 2027 from `2fb00dd`, built in [run 53146233160](https://github.com/PipeKnight/toca-race-driver-3/actions/runs/53146233160). The commits after it are not part of this version.
+
+Checked with the finished files and the European disc `SLES-53087`, on Linux with an NVIDIA card (RTX 4000 SFF Ada):
+
+- [x] Checksums, and the contents of the Linux and macOS packages and of the EXE against the commit.
+- [x] Setup from an empty folder: 393 vector programs, no place left out. The update from the public v1.1.4: memory card and keys stayed as they were, and two starts after it.
+- [x] The recorded race and a restart with the saved card: all 136 compared pictures and the whole sound are identical to v1.1.4. This run leaves out the setting with which the paint went wrong, so the paint has its own check below.
+- [x] The car paint, in the race as players have it, after the update from v1.1.4: 74 pictures are exactly as the slow interpreter draws them, which always had the paint right. In a version before the repair only 37 of them were.
+- [x] The same race with the new search for graphics programs: 3 were left to compile on the way, 38 in the version before. In the longer recorded race and the restart above, 5 were left.
+- [x] A disc image made with chdman's `createcd`: it is read like the ISO, every byte of the whole disc, and the disc check names the same edition.
+- [x] Auto, from a cold start: it stayed at 2x until the compiling was over, where the old version went down to 1x at once. Coming back up to 2x is not part of this version.
+- [x] The sound of another scripted drive, twice with each version: it differs from the 29th second on between two runs of the same version, v1.1.4 included. One run of this version and one of v1.1.4 are the same byte for byte, so this is not a change in this version.
+- [x] All 36 choices of the launcher settings on the graphics card, a quick save from v1.1.4, the preparation of the graphics card, and a second start while the game runs: it is refused, and the first game goes on.
+- [x] F1 with real keys, the controller and wheel tests, and closing the game while it compiles: gone after 0.5 seconds on the graphics card, all compilers ended.
+- [x] The finished EXE under Wine: its version, its disc check with the right disc and a wrong one, and the begin of the setup. A stand-in took the place of the game.
+- [ ] A whole setup from a `createcd` image, and the other disc editions.
+- [ ] The speed with a 4K screen. A player reported low speed on a fast Windows PC, and the cause is not known yet.
+- [ ] A race driven to its end.
+- [ ] The whole setup and the game on a real Windows PC, a Steam Deck and a Mac.
+- [ ] AMD and Intel graphics cards, real controllers and wheels.
+
 ## Changes in v1.1.4
 
 [Release files](https://github.com/PipeKnight/toca-race-driver-3/releases/tag/v1.1.4)
@@ -37,7 +80,7 @@ Checked with the finished files and the European disc `SLES-53087`, on Linux wit
 - [x] A second start while the game runs: it is refused, the first game goes on and its memory card stays as it was.
 - [x] Closing the game while it compiles, from the menu and by force: no compiler was left running.
 - [x] The finished EXE under Wine: its version, its disc check with the right disc and a wrong one, and the begin of the setup with its downloads. A stand-in took the place of the game.
-- [ ] The whole setup into an empty folder. It is the same as in the update, which kept its downloads and tools.
+- [x] The files on the public page: all are the checked ones. The AppImage from there did the whole setup into an empty folder and started twice.
 - [ ] Why the scripted drive differs from run to run at that moment.
 - [ ] The speed with a 4K screen. A player reported low speed with v1.1.3 on a fast Windows PC, and the cause is not known yet.
 - [ ] A race driven to its end.

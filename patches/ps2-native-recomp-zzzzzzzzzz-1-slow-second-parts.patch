@@ -1,0 +1,335 @@
+The log names what a slow second waited for
+
+By PipeKnight. "[video] slow second" gives the load of the processor and the waits for values from the card. A second in which nothing moves looks the
+same whether the screen was late, the card was at its limit, the disc image came from a sleeping disk or the submit thread was held. Below it now stands a
+second line: the refreshes and the length of the second, the longest pause between two refreshes, the starts of vector programs that were not compiled yet, the
+card's own time for a submit (measured before, but only shown in the window title), and each wait with its sum and its longest. Nothing else changes: the submit
+thread stays on, unlike with PS2_PRESENT_LOG and PS2_HITCH_LOG. Another line names the display and its rate, at the start and when it changes (after
+late-screen.patch of Enthusia Professional Racing).
+
+Test: ps2secondpartstest (no window, no game data).
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ffd3cd9..76f98f6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -147,2 +147,6 @@ if(NOT EMSCRIPTEN)
+     target_include_directories(ps2frameclocktest PRIVATE host)
++    # the line below a slow second in the log (no game data): cmake --build build --target ps2secondpartstest
++    add_executable(ps2secondpartstest EXCLUDE_FROM_ALL tests/second_parts.cpp)
++    target_include_directories(ps2secondpartstest PRIVATE runtime/include)
++    target_link_libraries(ps2secondpartstest PRIVATE Threads::Threads)
+ endif()
+diff --git a/host/window.cpp b/host/window.cpp
+index fc680de..bd98ce1 100644
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -61,2 +61,3 @@
+ #include "ps2/os.hpp"
++#include "ps2/second_parts.hpp"
+ #include "wheel.hpp"
+@@ -1700,2 +1701,3 @@ void show_notice() {
+ bool timed_poll_event(SDL_Event &e) {
++    const ps2::second::Timer events(ps2::second::system);
+     window_stage("asking the system for window events (SDL_PollEvent)");
+@@ -2031,2 +2033,17 @@ double resident_mb() {
+ 
++// The display that shows the window, at the start and when it changes: with a picture for every refresh the game cannot run faster than the display.
++void log_display() {
++    static std::string was;
++    static int lines = 0;
++    const int index = g_window ? SDL_GetWindowDisplayIndex(g_window) : -1;
++    SDL_DisplayMode mode{};
++    if (index < 0 || lines >= 40 || SDL_GetCurrentDisplayMode(index, &mode) != 0) return;
++    const std::string now = "display " + std::to_string(index + 1) + " of " + std::to_string(SDL_GetNumVideoDisplays()) + ": " + std::to_string(mode.w) + "x" +
++                            std::to_string(mode.h) + " at " + (mode.refresh_rate ? std::to_string(mode.refresh_rate) : "unknown") + " Hz, " +
++                            (fullscreen::is_on(g_window) ? "full screen" : "in a window");
++    if (now == was) return;
++    was = now, ++lines;
++    std::fprintf(stderr, "[video] %s\n", now.c_str());
++}
++
+ void show_speed() {
+@@ -2077,2 +2094,5 @@ void show_speed() {
+     ++frames;
++    static std::uint64_t last_refresh = 0, longest_gap = 0;  // one long standstill and many short delays look alike in the rate
++    if (last_refresh) longest_gap = std::max(longest_gap, now - last_refresh);
++    last_refresh = now;
+     const double seconds = static_cast<double>(now - start) / static_cast<double>(SDL_GetPerformanceFrequency());
+@@ -2091,2 +2111,6 @@ void show_speed() {
+     // back. Few waits and little load on the processor: the card is at its limit. (The card's load in the title is only an estimate.)
++    log_display();
++    [[maybe_unused]] const ps2::second::Parts parts = ps2::second::take();  // in every second, so that a wait in the menu does not turn up later
++    [[maybe_unused]] static std::uint64_t interpreted_start = 0;
++    const std::uint64_t interpreted = ps2::vu1_interpreted_calls();
+ #ifdef PS2_GPU
+@@ -2101,2 +2125,5 @@ void show_speed() {
+                      (cpu - cpu_start) / seconds * 100.0, waits - waits_start, static_cast<double>(wait_us - wait_us_start) / 1000.0);
++        std::fprintf(stderr, "[video]   %llu refreshes in %.2f s, the longest pause between two %.0f ms, %llu starts of vector programs not compiled yet; %s\n",
++                     static_cast<unsigned long long>(frames), seconds, static_cast<double>(longest_gap) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency()),
++                     static_cast<unsigned long long>(interpreted - interpreted_start), ps2::second::text(parts).c_str());
+     }
+@@ -2105,2 +2132,4 @@ void show_speed() {
+ #endif
++    interpreted_start = interpreted;
++    longest_gap = 0;
+     mixed = false;
+@@ -2724,2 +2753,3 @@ int run_window(const std::function<int()> &emulate) {
+         pace();
++        ps2::second::note(ps2::second::sound, static_cast<std::uint64_t>(WaitLog::ms(t1) * 1000.0));
+         hold_for_menu();
+diff --git a/runtime/include/ps2/second_parts.hpp b/runtime/include/ps2/second_parts.hpp
+new file mode 100644
+index 0000000..607b84d
+--- /dev/null
++++ b/runtime/include/ps2/second_parts.hpp
+@@ -0,0 +1,102 @@
++#pragma once
++// What the program waited for in the last second. The log prints it below a slow second ("[video] slow second"), so that a player's log tells a slow
++// graphics card from a late screen, a slow disk or a busy processor. The sums are always kept: two clock readings for each wait.
++// The threads wait side by side, so the waits of one second can add up to more than a second.
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <string>
++
++namespace ps2::second {
++
++enum Wait {
++    next_picture,  // the drawing thread: until the screen gives the next free picture
++    show,          // handing a finished picture to the screen
++    submit,        // handing the work to the graphics card, and asking it what is done
++    hand_over,     // the drawing thread: until the submit thread is done with the last picture
++    drawing,       // the game: until the drawing thread is done
++    disc,          // the game: until the disc image was read
++    system,        // the window system: events
++    sound,         // the game is early and waits for its time; this is spare time, not lost time
++    kWaits
++};
++
++struct Part {
++    std::uint32_t count = 0;
++    double ms = 0, longest = 0;
++};
++struct Parts {
++    std::array<Part, kWaits> waits;
++    std::uint32_t card_measured = 0;
++    double card_ms = 0;  // of the measured submits together
++};
++
++struct Sum {
++    std::atomic<std::uint64_t> us{0};
++    std::atomic<std::uint32_t> count{0}, longest{0};
++};
++inline std::array<Sum, kWaits> g_sums;
++inline std::atomic<std::uint64_t> g_card_ns{0};
++inline std::atomic<std::uint32_t> g_card_measured{0};
++
++inline void note(Wait wait, std::uint64_t us) {
++    Sum &s = g_sums[wait];
++    s.us.fetch_add(us, std::memory_order_relaxed);
++    s.count.fetch_add(1, std::memory_order_relaxed);
++    const auto now = static_cast<std::uint32_t>(us < 0xFFFFFFFFull ? us : 0xFFFFFFFFull);
++    std::uint32_t seen = s.longest.load(std::memory_order_relaxed);
++    while (seen < now && !s.longest.compare_exchange_weak(seen, now, std::memory_order_relaxed)) {}
++}
++
++// The time the card needed for the work of one submit (its own clock).
++inline void card(std::uint64_t ns) {
++    g_card_ns.fetch_add(ns, std::memory_order_relaxed);
++    g_card_measured.fetch_add(1, std::memory_order_relaxed);
++}
++
++struct Timer {
++    Wait wait;
++    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
++    explicit Timer(Wait w) : wait(w) {}
++    Timer(const Timer &) = delete;
++    Timer &operator=(const Timer &) = delete;
++    ~Timer() { note(wait, static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - from).count())); }
++};
++
++// Everything since the last call. A wait counts in the second in which it ends.
++inline Parts take() {
++    Parts p;
++    for (int i = 0; i < kWaits; ++i) {
++        p.waits[i].ms = static_cast<double>(g_sums[i].us.exchange(0, std::memory_order_relaxed)) / 1e3;
++        p.waits[i].count = g_sums[i].count.exchange(0, std::memory_order_relaxed);
++        p.waits[i].longest = g_sums[i].longest.exchange(0, std::memory_order_relaxed) / 1e3;
++    }
++    p.card_ms = static_cast<double>(g_card_ns.exchange(0, std::memory_order_relaxed)) / 1e6;
++    p.card_measured = g_card_measured.exchange(0, std::memory_order_relaxed);
++    return p;
++}
++
++// "card 24.1 ms a submit (39 measured); waits in ms, in brackets the longest: next picture 610 (31), disc 4 (4)". Waits below a millisecond are left out.
++inline std::string text(const Parts &p) {
++    static const char *const kNames[kWaits] = {"next picture", "showing", "submit", "submit thread", "game for drawing", "disc", "window system", "spare time"};
++    char part[96];
++    std::string out;
++    if (p.card_measured) {
++        std::snprintf(part, sizeof part, "card %.1f ms a submit (%u measured)", p.card_ms / p.card_measured, p.card_measured);
++        out = part;
++    } else {
++        out = "card not measured";
++    }
++    bool first = true;
++    for (int i = 0; i < kWaits; ++i) {
++        if (p.waits[i].ms < 1.0) continue;
++        std::snprintf(part, sizeof part, "%s%s %.0f (%.0f)", first ? "; waits in ms, in brackets the longest: " : ", ", kNames[i], p.waits[i].ms, p.waits[i].longest);
++        out += part;
++        first = false;
++    }
++    return first ? out + "; no waits" : out;
++}
++
++}  // namespace ps2::second
+diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
+index 35584aa..93063f6 100644
+--- a/runtime/src/disc.cpp
++++ b/runtime/src/disc.cpp
+@@ -5,2 +5,3 @@
+ #include "ps2/os.hpp"
++#include "ps2/second_parts.hpp"
+ #include "disc_folder.hpp"
+@@ -1120,3 +1121,7 @@ bool read(std::uint32_t sector, std::uint32_t count, void *out) {
+     const auto started = hitch::on() ? hitch::Clock::now() : hitch::Clock::time_point{};
+-    const std::size_t got = g_reader(static_cast<std::uint64_t>(sector) * kSector, out, want);
++    std::size_t got;
++    {
++        const second::Timer reading(second::disc);
++        got = g_reader(static_cast<std::uint64_t>(sector) * kSector, out, want);
++    }
+     if (hitch::on()) {  // PS2_HITCH_LOG=<ms>: a disc read that held the game up (one third of the limit, since a frame has other work too)
+diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
+index 90033bb..a8606e5 100644
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -9,2 +9,3 @@
+ #include "ps2/os.hpp"
++#include "ps2/second_parts.hpp"
+ #include "ps2/system.hpp"
+@@ -3504,2 +3505,3 @@ void run(Job &j) {
+     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(j.enc, nullptr);
++    const auto submit_from = std::chrono::steady_clock::now();
+     if (copies) {
+@@ -3521,4 +3523,8 @@ void run(Job &j) {
+     wgpuDevicePoll(g_device, false, nullptr);
++    second::note(second::submit, static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - submit_from).count()));
+     if (j.view) {
+-        wgpuSurfacePresent(g_surface);
++        {
++            const second::Timer shown(second::show);
++            wgpuSurfacePresent(g_surface);
++        }
+         wgpuTextureViewRelease(j.view);
+@@ -3566,2 +3572,3 @@ void drain() {
+     wt::Scope s(wt::kDrain);
++    const second::Timer waiting(second::hand_over);
+     g_state->cv.wait(lock, [] { return !g_state->busy; });
+@@ -3958,2 +3965,3 @@ void submit(WGPUTextureView present_view = nullptr, ReadbackCopy *copy) {
+                 g_measured_ns += t[1] - t[0];
++                second::card(t[1] - t[0]);
+                 ++g_measured;
+@@ -4076,2 +4084,3 @@ void submit(WGPUTextureView present_view = nullptr, ReadbackCopy *copy) {
+         wt::Scope s(wt::kSubmit);
++        const second::Timer submitted(second::submit);
+         wgpuQueueSubmit(g_queue, 1, &cmd);
+@@ -7109,2 +7118,3 @@ bool present(const DisplaySource &src) {
+         wt::Scope s(wt::kAcquire);
++        const second::Timer waiting(second::next_picture);
+         wgpuSurfaceGetCurrentTexture(g_surface, &st);
+@@ -7135,2 +7145,3 @@ bool present(const DisplaySource &src) {
+             wt::Scope s(wt::kPresent);
++            const second::Timer shown(second::show);
+             wgpuSurfacePresent(g_surface);
+diff --git a/runtime/src/gs/queue.cpp b/runtime/src/gs/queue.cpp
+index 76b24aa..f839051 100644
+--- a/runtime/src/gs/queue.cpp
++++ b/runtime/src/gs/queue.cpp
+@@ -2,2 +2,4 @@
+ 
++#include "ps2/second_parts.hpp"
++
+ #include "ps2/hitch.hpp"
+@@ -118,3 +120,4 @@ bool wait_stats() {
+ void wait(std::atomic<std::uint32_t> &value, std::uint32_t seen, Wait why) {
+-    const std::uint64_t t0 = wait_stats() ? now_ns() : 0;
++    const bool for_drawing = why == Wait::Present || why == Wait::Download || why == Wait::State;  // the others are the threads' ordinary rest
++    const std::uint64_t t0 = for_drawing || wait_stats() ? now_ns() : 0;
+ #ifdef __EMSCRIPTEN__
+@@ -126,3 +129,7 @@ void wait(std::atomic<std::uint32_t> &value, std::uint32_t seen, Wait why) {
+ #endif
+-    if (t0) note_wait(why, now_ns() - t0);
++    if (t0) {
++        const std::uint64_t waited = now_ns() - t0;
++        if (for_drawing) second::note(second::drawing, waited / 1000);
++        if (wait_stats()) note_wait(why, waited);
++    }
+ }
+@@ -340,3 +347,3 @@ void Ring::wait_for_space(std::uint64_t until_tail) {
+     if (write_ != published_ || wake_owed_) publish(true);
+-    const std::uint64_t t0 = qs_on() ? now_us() : 0, w0 = wait_stats() ? now_ns() : 0;
++    const std::uint64_t t0 = qs_on() ? now_us() : 0, w0 = now_ns();
+     for (;;) {
+@@ -356,3 +363,5 @@ void Ring::wait_for_space(std::uint64_t until_tail) {
+     producer_waiting_.store(0, std::memory_order_relaxed);
+-    if (w0) note_wait(Wait::RingFull, now_ns() - w0);
++    const std::uint64_t full = now_ns() - w0;
++    if (this == &g_render) second::note(second::drawing, full / 1000);
++    if (wait_stats()) note_wait(Wait::RingFull, full);
+     if (qs_on()) { QStats &q = g_qs[this == &g_render ? 0 : 1]; q.full_waits.fetch_add(1); q.full_us.fetch_add(now_us() - t0); }
+diff --git a/tests/second_parts.cpp b/tests/second_parts.cpp
+new file mode 100644
+index 0000000..5f61e88
+--- /dev/null
++++ b/tests/second_parts.cpp
+@@ -0,0 +1,46 @@
++// The line below a slow second (ps2/second_parts.hpp). No window, no game data.
++#include "ps2/second_parts.hpp"
++
++#include <cstdlib>
++#include <thread>
++
++namespace {
++int failed = 0;
++void check(bool ok, const char *what) {
++    std::printf("%s %s\n", ok ? "ok    " : "FAILED", what);
++    failed += !ok;
++}
++}
++
++int main() {
++    using namespace ps2::second;
++    check(text(take()) == "card not measured; no waits", "nothing noted");
++
++    note(disc, 700000);
++    note(next_picture, 10000);
++    note(next_picture, 25000);
++    note(submit, 400);  // below a millisecond
++    card(20000000);
++    card(30000000);
++    const std::string line = text(take());
++    std::printf("       %s\n", line.c_str());
++    check(line == "card 25.0 ms a submit (2 measured); waits in ms, in brackets the longest: next picture 35 (25), disc 700 (700)", "sums, longest wait, order");
++    check(text(take()) == "card not measured; no waits", "a second starts empty");
++
++    std::thread threads[4];
++    for (std::thread &t : threads)
++        t = std::thread([] {
++            for (std::uint32_t i = 1; i <= 10000; ++i) note(show, i);
++        });
++    for (std::thread &t : threads) t.join();
++    const Parts p = take();
++    check(p.waits[show].count == 40000 && p.waits[show].ms > 200019.9 && p.waits[show].ms < 200020.1 && p.waits[show].longest == 10.0, "four threads at once");
++
++    {
++        const Timer timer(ps2::second::system);
++        std::this_thread::sleep_for(std::chrono::milliseconds(20));
++    }
++    const Parts timed = take();
++    check(timed.waits[ps2::second::system].count == 1 && timed.waits[ps2::second::system].ms >= 19.0, "a timer notes its time");
++    return failed ? EXIT_FAILURE : EXIT_SUCCESS;
++}

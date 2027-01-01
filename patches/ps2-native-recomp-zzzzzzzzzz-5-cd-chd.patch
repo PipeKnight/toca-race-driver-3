@@ -1,0 +1,342 @@
+diff -urN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -169,6 +169,12 @@
+         set_property(SOURCE runtime/src/disc.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_DVD_CHD)
+     endif()
+ endif()
++if(PS2_LIBCHDR_DIR AND NOT EMSCRIPTEN)
++    # the disc inside a CHD from chdman createdvd and createcd (no game data): cmake --build build --target ps2dvdchdtest
++    add_executable(ps2dvdchdtest EXCLUDE_FROM_ALL tests/dvd_chd.cpp)
++    target_include_directories(ps2dvdchdtest PRIVATE runtime/include runtime/src)
++    target_link_libraries(ps2dvdchdtest PRIVATE chdr-static)
++endif()
+ 
+ if(NOT EMSCRIPTEN)
+     # Rewritten EE instructions after FlushCache/iFlushCache, no game needed.
+diff -urN a/runtime/src/dvd_chd.hpp b/runtime/src/dvd_chd.hpp
+--- a/runtime/src/dvd_chd.hpp
++++ b/runtime/src/dvd_chd.hpp
+@@ -6,12 +6,19 @@
+ #include <libchdr/chd.h>
+ 
+ #include <algorithm>
++#include <cstdio>
+ #include <cstring>
+ #include <limits>
+ #include <memory>
++#include <string>
++#include <string_view>
++#include <vector>
+ 
+ namespace ps2::disc {
+ 
++// The disc inside a CHD as plain sectors of 2048 bytes. chdman createdvd stores the sectors as they are. chdman createcd
++// stores frames of 2448 bytes: a sector field of 2352 bytes and 96 bytes of subcode. From an .iso it makes one track that
++// holds the 2048 bytes at the start of each frame. Many PS2 collections were made that way.
+ class DvdChd {
+ public:
+     bool open(const std::string &path) {
+@@ -20,25 +27,38 @@
+ 
+         chd_file *image = nullptr;
+         const auto open_error = chd_open_file(file_.get(), CHD_OPEN_READ, nullptr, &image);
++        if (open_error == CHDERR_REQUIRES_PARENT)
++            return fail(path, "this CHD holds only the differences to another CHD. Use one that holds the whole disc, or the .iso");
+         if (open_error != CHDERR_NONE) return fail(path, "cannot open CHD", open_error);
+         image_.reset(image);
+ 
+         const auto &header = *chd_get_header(image_.get());
+-        constexpr std::uint32_t max_hunk_size = 512 * 1024;
++        constexpr std::uint32_t max_hunk_size = 1024 * 1024;  // the most that chdman makes
+         constexpr std::uint64_t max_dvd_size = 9'000'000'000;
+-        if (header.version != 5 || header.unitbytes != kSector ||
+-            !header.logicalbytes || header.logicalbytes > max_dvd_size ||
+-            header.logicalbytes % kSector || header.hunkbytes % kSector ||
+-            !header.hunkbytes || header.hunkbytes > max_hunk_size)
+-            return fail(path, "expected a CHDv5 DVD image with 2048-byte sectors");
+-
+-        char dvd_metadata = 0;
+-        if (chd_get_metadata(image_.get(), DVD_METADATA_TAG, 0, &dvd_metadata, sizeof dvd_metadata,
+-                             nullptr, nullptr, nullptr) != CHDERR_NONE)
+-            return fail(path, "missing DVD metadata");
++        if (header.version != 5)
++            return fail(path, "this CHD has the old version " + std::to_string(header.version) +
++                              ". A newer chdman brings it up to date: chdman copy -i old.chd -o new.chd");
++        if (header.unitbytes != kSector && header.unitbytes != kFrame)
++            return fail(path, "this CHD holds neither a DVD nor a CD (" + std::to_string(header.unitbytes) +
++                              " bytes per unit). Make one from the disc's .iso: chdman createdvd -i disc.iso -o disc.chd");
++        if (!header.logicalbytes || header.logicalbytes % header.unitbytes || !header.hunkbytes ||
++            header.hunkbytes % header.unitbytes || header.hunkbytes > max_hunk_size)
++            return fail(path, "the sizes in the header of this CHD do not fit together. The file may be damaged");
+ 
++        unit_ = header.unitbytes;
++        data_ = 0;
+         size_ = header.logicalbytes;
++        if (unit_ == kFrame) {
++            if (!cd_track(path, header.logicalbytes / kFrame)) return false;
++        } else {
++            char dvd_metadata = 0;
++            if (chd_get_metadata(image_.get(), DVD_METADATA_TAG, 0, &dvd_metadata, sizeof dvd_metadata,
++                                 nullptr, nullptr, nullptr) != CHDERR_NONE)
++                return fail(path, "missing DVD metadata");
++        }
++        if (size_ > max_dvd_size) return fail(path, "this CHD is larger than a DVD");
+         hunk_.resize(header.hunkbytes);
++        cached_index_ = std::numeric_limits<std::uint32_t>::max();
+         return true;
+     }
+ 
+@@ -51,23 +71,58 @@
+         std::size_t copied = 0;
+         while (copied < wanted) {
+             const auto position = offset + copied;
+-            const auto index = static_cast<std::uint32_t>(position / hunk_.size());
++            const auto sector = position / kSector;
++            const auto inside = static_cast<std::size_t>(position % kSector);
++            const auto units = hunk_.size() / unit_;
++            const auto index = static_cast<std::uint32_t>(sector / units);
+             if (cached_index_ != index) {
+                 cached_index_ = std::numeric_limits<std::uint32_t>::max();
+                 if (chd_read(image_.get(), index, hunk_.data()) != CHDERR_NONE) return copied;
+                 cached_index_ = index;
+             }
+-            const auto start = static_cast<std::size_t>(position % hunk_.size());
+-            const auto step = std::min(wanted - copied, hunk_.size() - start);
+-            std::memcpy(out + copied, hunk_.data() + start, step);
++            const auto unit = static_cast<std::size_t>(sector % units);
++            // A DVD's sectors follow each other, so the rest of the hunk goes in one piece.
++            const auto here = unit_ == kSector ? (units - unit) * kSector - inside : kSector - inside;
++            const auto step = std::min(wanted - copied, here);
++            std::memcpy(out + copied, hunk_.data() + unit * unit_ + data_ + inside, step);
+             copied += step;
+         }
+         return copied;
+     }
+ 
+ private:
+-    static bool fail(const std::string &path, const char *why, chd_error detail = CHDERR_NONE) {
+-        std::fprintf(stderr, "[disc] %s: %s%s%s\n", path.c_str(), why,
++    static constexpr std::size_t kFrame = 2352 + 96;
++
++    // Finds the data of a CD image's only track. Its frames may be followed by up to three empty ones.
++    bool cd_track(const std::string &path, std::uint64_t frames) {
++        char text[256] = {};
++        const auto track = [&](std::uint32_t tag, std::uint32_t index) {
++            std::memset(text, 0, sizeof text);
++            return chd_get_metadata(image_.get(), tag, index, text, sizeof text - 1, nullptr, nullptr, nullptr) == CHDERR_NONE;
++        };
++        std::uint32_t tag = CDROM_TRACK_METADATA2_TAG;
++        if (!track(tag, 0) && !track(tag = CDROM_TRACK_METADATA_TAG, 0))
++            return fail(path, "this CHD does not say what is on its CD");
++        char type[32] = {}, subtype[32] = {}, pregap_type[32] = {};
++        int number = 0, count = 0, pregap = 0;
++        const int fields = std::sscanf(text, "TRACK:%d TYPE:%31s SUBTYPE:%31s FRAMES:%d PREGAP:%d PGTYPE:%31s",
++                                       &number, type, subtype, &count, &pregap, pregap_type);
++        if (fields < 4 || number != 1 || count <= 0 || static_cast<std::uint64_t>(count) > frames)
++            return fail(path, "the track list of this CHD makes no sense. The file may be damaged");
++        // A V marks a pregap that lies in the file before the data.
++        if (track(tag, 1) || (pregap && pregap_type[0] == 'V'))
++            return fail(path, "this CHD holds a CD with more than one track, so it is not this game's DVD");
++        const std::string_view kind = type;
++        if (kind == "MODE1" || kind == "MODE1/2048" || kind == "MODE2_FORM1" || kind == "MODE2/2048") data_ = 0;
++        else if (kind == "MODE1_RAW" || kind == "MODE1/2352") data_ = 16;  // behind the sync bytes and the header
++        else if (kind == "MODE2_RAW" || kind == "MODE2/2352") data_ = 24;  // and the subheader
++        else return fail(path, "this CHD holds a CD track of the type " + std::string(kind) + ", so it is not this game's DVD");
++        size_ = static_cast<std::uint64_t>(count) * kSector;
++        return true;
++    }
++
++    static bool fail(const std::string &path, const std::string &why, chd_error detail = CHDERR_NONE) {
++        std::fprintf(stderr, "[disc] %s: %s%s%s\n", path.c_str(), why.c_str(),
+                      detail == CHDERR_NONE ? "" : ": ", detail == CHDERR_NONE ? "" : chd_error_string(detail));
+         return false;
+     }
+@@ -76,6 +131,8 @@
+     std::unique_ptr<chd_file, decltype(&chd_close)> image_{nullptr, chd_close};
+     std::vector<std::uint8_t> hunk_;
+     std::uint64_t size_ = 0;
++    std::size_t unit_ = kSector;
++    std::size_t data_ = 0;
+     std::uint32_t cached_index_ = std::numeric_limits<std::uint32_t>::max();
+ };
+ 
+diff -urN a/tests/dvd_chd.cpp b/tests/dvd_chd.cpp
+--- a/tests/dvd_chd.cpp
++++ b/tests/dvd_chd.cpp
+@@ -0,0 +1,175 @@
++// The disc inside a CHD, as chdman createdvd and chdman createcd store it. No game data: the images are made up here and
++// left uncompressed. Each must give the bytes of the plain image; everything else must be refused with a reason.
++#include "dvd_chd.hpp"
++
++#include <cstdio>
++#include <filesystem>
++#include <random>
++
++namespace {
++
++using Bytes = std::vector<std::uint8_t>;
++int failed = 0, checks = 0;
++
++void check(bool ok, const std::string &what) {
++    ++checks;
++    if (!ok) { ++failed; std::printf("FAIL: %s\n", what.c_str()); }
++}
++
++void put(Bytes &out, std::uint64_t value, int bytes) {
++    while (bytes--) out.push_back(static_cast<std::uint8_t>(value >> (8 * bytes)));
++}
++
++struct Image {
++    std::uint32_t version = 5, hunk = 8 * 2448, unit = 2448, tag = CDROM_TRACK_METADATA2_TAG;
++    std::vector<std::string> tracks = {};
++    Bytes data = {};
++    bool parent = false;
++};
++
++std::string write(const std::filesystem::path &path, const Image &image) {
++    Bytes data = image.data;
++    const std::uint64_t logical = data.size();
++    data.resize((data.size() + image.hunk - 1) / image.hunk * image.hunk);
++    const auto hunks = data.size() / image.hunk;
++    const std::uint64_t map = 124, meta = map + hunks * 4;
++    Bytes more;
++    for (std::size_t i = 0; i < image.tracks.size(); ++i) {
++        const auto &text = image.tracks[i];
++        put(more, image.tag, 4);
++        put(more, 1u << 24 | (text.size() + 1), 4);
++        put(more, i + 1 < image.tracks.size() ? meta + more.size() + 8 + text.size() + 1 : 0, 8);
++        more.insert(more.end(), text.begin(), text.end());
++        more.push_back(0);
++    }
++    const auto first = (meta + more.size() + image.hunk - 1) / image.hunk;
++    Bytes out{'M', 'C', 'o', 'm', 'p', 'r', 'H', 'D'};
++    put(out, 124, 4);
++    put(out, image.version, 4);
++    for (int i = 0; i < 4; ++i) put(out, 0, 4);
++    put(out, logical, 8);
++    put(out, map, 8);
++    put(out, image.tracks.empty() ? 0 : meta, 8);
++    put(out, image.hunk, 4);
++    put(out, image.unit, 4);
++    out.resize(out.size() + 40);
++    out.resize(out.size() + 20, image.parent ? 1 : 0);
++    for (std::size_t i = 0; i < hunks; ++i) put(out, first + i, 4);
++    out.insert(out.end(), more.begin(), more.end());
++    out.resize(first * image.hunk);
++    out.insert(out.end(), data.begin(), data.end());
++    std::FILE *file = ps2::os::open(ps2::os::utf8(path), "wb");
++    if (!file || std::fwrite(out.data(), 1, out.size(), file) != out.size()) std::abort();
++    std::fclose(file);
++    return ps2::os::utf8(path);
++}
++
++// The older version 4, uncompressed: another header, and 16 bytes for each hunk in the map.
++std::string write_old(const std::filesystem::path &path, const Bytes &plain) {
++    const std::uint32_t hunk = 4096, hunks = static_cast<std::uint32_t>((plain.size() + hunk - 1) / hunk);
++    const std::uint64_t start = 108 + hunks * 16 + 16;
++    Bytes out{'M', 'C', 'o', 'm', 'p', 'r', 'H', 'D'};
++    for (const std::uint32_t value : {108u, 4u, 0u, 0u, hunks}) put(out, value, 4);
++    put(out, plain.size(), 8);
++    put(out, 0, 8);
++    put(out, hunk, 4);
++    out.resize(108);
++    for (std::uint32_t i = 0; i < hunks; ++i) {
++        put(out, start + std::uint64_t{i} * hunk, 8);
++        put(out, 0, 4);
++        put(out, hunk, 2);
++        put(out, 0x12, 2);  // no check sum, uncompressed
++    }
++    for (const char c : "EndOfListCookie") out.push_back(static_cast<std::uint8_t>(c));
++    out.insert(out.end(), plain.begin(), plain.end());
++    out.resize(start + std::uint64_t{hunks} * hunk);
++    std::FILE *file = ps2::os::open(ps2::os::utf8(path), "wb");
++    if (!file || std::fwrite(out.data(), 1, out.size(), file) != out.size()) std::abort();
++    std::fclose(file);
++    return ps2::os::utf8(path);
++}
++
++std::string track(const std::string &type, std::size_t frames, int number = 1, const std::string &rest = " PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0") {
++    return "TRACK:" + std::to_string(number) + " TYPE:" + type + " SUBTYPE:NONE FRAMES:" + std::to_string(frames) + rest;
++}
++
++// Frames as createcd writes them: the sector at `at`, other bytes around it, and empty frames up to a multiple of four.
++Bytes frames(const Bytes &plain, std::size_t at) {
++    Bytes out((plain.size() / 2048 + 3) / 4 * 4 * 2448);
++    for (std::size_t i = 0; i < plain.size() / 2048; ++i) {
++        std::fill_n(out.begin() + i * 2448, 2352, at ? 0xA5 : 0);
++        std::copy_n(plain.begin() + i * 2048, 2048, out.begin() + i * 2448 + at);
++    }
++    return out;
++}
++
++}
++
++int main(int argc, char **argv) {
++    const auto folder = std::filesystem::temp_directory_path() / ("ps2dvdchdtest-" + std::to_string(std::random_device{}()));
++    std::filesystem::create_directories(folder);
++    const auto path = folder / "disc.chd";
++    std::mt19937 random(7);
++    Bytes plain(53 * 2048);  // not a multiple of four, nor of a hunk
++    for (auto &byte : plain) byte = static_cast<std::uint8_t>(random());
++
++    const auto same = [&](const Image &image, const std::string &what) {
++        ps2::disc::DvdChd disc;
++        if (!disc.open(write(path, image))) return check(false, what + ": refused");
++        check(disc.size() == plain.size(), what + ": size");
++        Bytes got(plain.size());
++        check(disc.read(0, got.data(), got.size()) == got.size() && got == plain, what + ": the whole disc");
++        bool good = true;
++        for (int i = 0; i < 400; ++i) {
++            const std::size_t from = random() % plain.size(), count = random() % 9000 + 1, most = std::min(count, plain.size() - from);
++            Bytes part(count);
++            good = good && disc.read(from, part.data(), count) == most && std::equal(part.begin(), part.begin() + most, plain.begin() + from);
++        }
++        check(good, what + ": pieces anywhere");
++        check(disc.read(plain.size(), got.data(), 1) == 0, what + ": nothing behind the end");
++    };
++    if (argc == 2) {  // leaves a version 4 image there, to try chdman copy on it
++        write_old(argv[1], plain);
++        return 0;
++    }
++    const auto refused = [&](const Image &image, const std::string &what) {
++        ps2::disc::DvdChd disc;
++        check(!disc.open(write(path, image)), what + ": taken");
++    };
++
++    for (const std::uint32_t hunk : {2048u, 4096u, 65536u}) {
++        Image dvd{.hunk = hunk, .unit = 2048, .tag = DVD_METADATA_TAG, .tracks = {""}, .data = plain};
++        same(dvd, "createdvd, hunks of " + std::to_string(hunk));
++    }
++    for (const std::uint32_t hunk : {1u, 4u, 8u, 64u}) {
++        Image cd{.hunk = hunk * 2448, .tracks = {track("MODE1", 53)}, .data = frames(plain, 0)};
++        same(cd, "createcd from an .iso, " + std::to_string(hunk) + " frames in a hunk");
++    }
++    same({.tracks = {track("MODE1_RAW", 53)}, .data = frames(plain, 16)}, "raw sectors, mode 1");
++    same({.tracks = {track("MODE2_RAW", 53)}, .data = frames(plain, 24)}, "raw sectors, mode 2");
++    same({.tag = CDROM_TRACK_METADATA_TAG, .tracks = {track("MODE1", 53, 1, "")}, .data = frames(plain, 0)}, "the older track entry");
++
++    const auto cd = frames(plain, 0);
++    std::printf("The lines up to the result are the refusals under test.\n");
++    std::fflush(stdout);
++    refused({.tracks = {track("MODE1", 53), track("AUDIO", 3, 2)}, .data = cd}, "two tracks");
++    refused({.tracks = {track("AUDIO", 53)}, .data = cd}, "an audio track");
++    refused({.tracks = {track("MODE1", 53, 1, " PREGAP:2 PGTYPE:VMODE1 PGSUB:NONE POSTGAP:0")}, .data = cd}, "a pregap in the file");
++    refused({.tracks = {track("MODE1", 5300)}, .data = cd}, "more frames than the file has");
++    refused({.tracks = {"nonsense"}, .data = cd}, "an unreadable track entry");
++    refused({.data = cd}, "no track entry");
++    refused({.hunk = 4096, .unit = 2048, .data = plain}, "a DVD without its mark");
++    refused({.hunk = 4096, .unit = 512, .data = plain}, "a hard disk");
++    refused({.version = 9, .tracks = {track("MODE1", 53)}, .data = cd}, "an unknown version");
++    refused({.tracks = {track("MODE1", 53)}, .data = cd, .parent = true}, "differences to another CHD");
++
++    {
++        ps2::disc::DvdChd disc;
++        check(!disc.open(write_old(path, plain)), "version 4: taken");
++    }
++
++    std::error_code ignored;
++    std::filesystem::remove_all(folder, ignored);
++    std::printf("ps2dvdchdtest: %d checks, %d failed\n", checks, failed);
++    return failed ? 1 : 0;
++}
