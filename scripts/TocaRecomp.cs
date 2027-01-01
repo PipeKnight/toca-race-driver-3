@@ -22,7 +22,7 @@ using System.Windows.Forms;
 
 internal static class TocaRecomp
 {
-    internal const string Version = "1.1.4";
+    internal const string Version = "1.1.5";
     private const string SupportPrefix = "support/";
 
     private const string Usage =
