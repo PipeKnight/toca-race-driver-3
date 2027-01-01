@@ -1,0 +1,53 @@
+Auto Scale takes no notice of pictures during which vector programs are still being compiled
+
+While programs are compiled they run in a slow way, and the game drops far below its speed. Auto took that for a slow graphics card, went from 2x
+to 1x and stayed there until the game was closed. In a race of TOCA Race Driver 3 with an empty store that took 12 pictures. No game data.
+
+diff --git a/host/auto_scale.hpp b/host/auto_scale.hpp
+index 2b185fa..aba155b 100644
+--- a/host/auto_scale.hpp
++++ b/host/auto_scale.hpp
+@@ -2,6 +2,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
++#include <cstdint>
+ 
+ // Use independent one-second windows. Ignore loading stalls and pauses.
+ // A single downward step per launch avoids repeated VRAM reallocations.
+@@ -9,8 +10,21 @@ class AutoScale {
+     std::array<double, 256> samples{};
+     unsigned count = 0, slow = 0;
+     double elapsed = 0;
++    std::uint64_t calls_before = 0;
++    unsigned left_out = 0, rest = 0;
+ public:
+     bool enabled = false;
++    // True for a picture that says nothing about the graphics card: vector programs still ran in the slow way because they are being compiled.
++    // `calls` is the sum of such calls so far. In a race of TOCA Race Driver 3 there are over 3,000 a picture then and about 100 at most later.
++    // The next ten pictures do not count either. Where programs never get ready (no compiler), this ends after 3,000 pictures, about a minute.
++    bool compiling(std::uint64_t calls) {
++        const bool many = calls - calls_before >= 200;
++        calls_before = calls;
++        if (many && left_out < 3000) ++left_out, rest = 10;
++        else if (rest) --rest;
++        else return false;
++        return true;
++    }
+     bool observe(double ms, bool pal) {
+         if (!enabled) return false;
+         if (!(ms > 0 && ms <= 100) || count == samples.size()) {
+diff --git a/host/window.cpp b/host/window.cpp
+index bd98ce1..576f850 100644
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -2055,7 +2055,8 @@ void show_speed() {
+     // SDL can present pictures rendered by the same scaled GPU backend.
+     if (g_auto_scale.enabled && cur_scale == 2 &&
+         (g_gpu_present || ps2::os::env("PS2_SDL_RENDERER") == "1")) {
+-        const double dt = previous && !g_menu.is_open() ? (now - previous) * 1000.0 / SDL_GetPerformanceFrequency() : 0;
++        const bool compiling = g_auto_scale.compiling(ps2::vu1_interpreted_calls());
++        const double dt = previous && !compiling && !g_menu.is_open() ? (now - previous) * 1000.0 / SDL_GetPerformanceFrequency() : 0;
+         previous = now;
+         // The ordinary median ignores intervals over 100 ms as loading stalls.
+         // Repeated very slow refreshes can empty the audio queue before it reacts.
