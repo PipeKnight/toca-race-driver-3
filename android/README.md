@@ -99,7 +99,7 @@ sources and objects on exit. Removing `local/android-build/cache` only removes d
 
 ## Accelerated builds
 
-Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/94e55ff86b2fb03b3298d7f59f3adf557a871035/android/interactive)
+Use the [shared Android sources](https://github.com/PipeKnight/wrc-rally-evolved/tree/b6f1e6d702fa727ef886973ed1eca2926cfca23e/android/interactive)
 from the revision pinned in the workflow. With Python 3.11+ and the same toolchain:
 
 ```sh

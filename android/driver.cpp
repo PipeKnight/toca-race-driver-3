@@ -332,7 +332,7 @@ std::string play(JNIEnv *env, jclass activity, int fd, const std::string &card, 
     __android_log_print(ANDROID_LOG_INFO, "Driver", "Boot %s Vulkan=%d audio=%d, %d Hz", file.c_str(),
                         gpu::mode() == gpu::Mode::primary, audio.prime > 0, fields);
 #ifdef ORDERED_RENDERER
-    // Menus and loading screens stay below 300 draws in a picture, races above 12000 (TOCA Race Driver 3): pictures are left out in races only.
+    // Menus and loading screens stay below 300 draws in a picture, races above 12000 (measured in both games): pictures are left out in races only.
     if (!std::getenv("PS2_FRAME_DROP_BUSY")) frame_drop::busy = 2000;
 #endif
 #ifdef BENCH
